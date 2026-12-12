@@ -346,7 +346,7 @@ export function LandingPage() {
                 <img
                   src="/images/pexels-schoolgirls-bus-5896482.jpeg"
                   alt="Two students reading together beside a yellow school bus"
-                  loading="eager"
+                  loading="lazy"
                   decoding="async"
                   className="journey-photo-blend__image"
                 />

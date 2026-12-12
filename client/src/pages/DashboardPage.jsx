@@ -15,7 +15,7 @@ import { api, getApiErrorMessage } from '../api/client.js';
 import { Badge } from '../components/Badge.jsx';
 import { Button } from '../components/Button.jsx';
 import { Card, StatCard } from '../components/Card.jsx';
-import { CorridorAreaChart } from '../components/Figures.jsx';
+import { CorridorAreaChart } from '../components/TelemetryCharts.jsx';
 import { FleetMap } from '../components/FleetMap.jsx';
 import { EmptyState, ErrorState, LoadingState } from '../components/StateBlocks.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
