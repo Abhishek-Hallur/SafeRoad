@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "node --watch src/server.js",
     "start": "node src/server.js",
+    "backfill:student-search": "node src/scripts/backfill-student-search.js",
     "migrate:firestore": "node src/scripts/migrate-mongodb-to-firestore.js",
     "test": "vitest run tests",
     "test:watch": "vitest"

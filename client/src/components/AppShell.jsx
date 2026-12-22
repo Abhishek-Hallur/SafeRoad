@@ -60,7 +60,7 @@ const ROLE_CONFIG = {
     label: 'Driver',
     profilePath: '/driver/profile',
     tabs: [
-      { to: '/driver/navigation', label: 'My route', icon: Navigation },
+      { to: '/driver/navigation', label: 'My bus', icon: Navigation },
       { to: '/driver/issues', label: 'Report a problem', icon: AlertTriangle },
       { to: '/driver/profile', label: 'Profile', icon: User }
     ]

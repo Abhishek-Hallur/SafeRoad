@@ -4,11 +4,22 @@ import { Student } from '../models/Student.js';
 import { Trip } from '../models/Trip.js';
 import { queryTrips } from './trip-query.service.js';
 import { User } from '../models/User.js';
+import { env } from '../config/env.js';
 import { ApiError } from '../utils/ApiError.js';
 import { buildPaginationMeta, parsePagination } from '../utils/pagination.js';
 import { computeStopEtas } from './trip.service.js';
 import { listActiveStudentsForAccount } from './student-access.service.js';
+import { createStudentSearchPrefixes, studentSearchTerms } from './student-search.js';
 import { randomInt } from 'node:crypto';
+
+function escapeRegex(value) {
+  let escaped = '';
+  for (const character of value) {
+    if ('\\^$.*+?()[]{}|'.includes(character)) escaped += '\\';
+    escaped += character;
+  }
+  return escaped;
+}
 
 async function validateStudentRefs({ parentId, routeId, pickupStopId, dropoffStopId }) {
   if (parentId) {
@@ -47,8 +58,38 @@ export async function listStudents(query) {
   if (query.routeId) filter.routeId = query.routeId;
   if (typeof query.isActive === 'boolean') filter.isActive = query.isActive;
   if (query.search) {
-    const regex = new RegExp(query.search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-    filter.$or = [{ fullName: regex }, { studentCode: regex }, { grade: regex }];
+    const terms = studentSearchTerms(query.search);
+    if (env.DATABASE_PROVIDER === 'firestore') {
+      const candidates = await Student.find({ searchPrefixes: { $in: terms } }).lean();
+      const matching = candidates
+        .filter((student) => !query.routeId || String(student.routeId) === String(query.routeId))
+        .filter((student) => typeof query.isActive !== 'boolean' || student.isActive === query.isActive)
+        .sort((left, right) => String(left.fullName || '').localeCompare(String(right.fullName || ''), 'en-IN', { sensitivity: 'base' }));
+      const pageRecords = matching.slice(skip, skip + limit);
+      const hydrated = [];
+
+      for (let offset = 0; offset < pageRecords.length; offset += 30) {
+        const pageChunk = pageRecords.slice(offset, offset + 30);
+        const batch = await Student.find({ _id: { $in: pageChunk.map((student) => student._id) } })
+          .populate('parentId', 'name email phone')
+          .populate('routeId', 'name code direction stops')
+          .lean();
+        const byId = new Map(batch.map((student) => [String(student._id), student]));
+        hydrated.push(...pageChunk.map((student) => byId.get(String(student._id))).filter(Boolean));
+      }
+
+      return {
+        items: hydrated,
+        meta: buildPaginationMeta({ page, limit, total: matching.length })
+      };
+    } else {
+      const escapedTerms = terms.map((term) => new RegExp(`(?:^|\\s)${escapeRegex(term)}`, 'i'));
+      filter.$or = [
+        ...escapedTerms.map((regex) => ({ fullName: regex })),
+        ...escapedTerms.map((regex) => ({ studentCode: regex })),
+        ...escapedTerms.map((regex) => ({ grade: regex }))
+      ];
+    }
   }
 
   const [items, total] = await Promise.all([
@@ -76,7 +117,12 @@ export async function createStudent(data) {
     const year = String(new Date().getFullYear()).slice(-2);
     const generatedCode = `SR${year}${String(randomInt(0, 1_000_000)).padStart(6, '0')}`;
     try {
-      created = await Student.create({ ...data, studentCode: suppliedCode || generatedCode });
+      const studentCode = suppliedCode || generatedCode;
+      created = await Student.create({
+        ...data,
+        studentCode,
+        searchPrefixes: createStudentSearchPrefixes({ ...data, studentCode })
+      });
       break;
     } catch (error) {
       const isGeneratedCodeCollision = !suppliedCode && error?.code === 11000 && (
@@ -93,9 +139,15 @@ export async function createStudent(data) {
 
 export async function updateStudent(id, data) {
   await validateStudentRefs(data);
+  const existing = await Student.findById(id).select('fullName studentCode grade').lean();
+  if (!existing) throw new ApiError(404, 'NOT_FOUND', 'Student not found');
+  const updatedData = {
+    ...data,
+    searchPrefixes: createStudentSearchPrefixes({ ...existing, ...data })
+  };
   const updated = await Student.findByIdAndUpdate(
     id,
-    { $set: data },
+    { $set: updatedData },
     { returnDocument: 'after', runValidators: true }
   )
     .populate('parentId', 'name email phone')
@@ -124,6 +176,7 @@ export async function updateParentChild(parentId, studentId, data) {
   if (data.fullName !== undefined) student.fullName = data.fullName;
   if (data.grade !== undefined) student.grade = data.grade;
   if (data.emergencyContact !== undefined) student.emergencyContact = data.emergencyContact;
+  student.searchPrefixes = createStudentSearchPrefixes(student);
   await student.save();
   return student.toObject();
 }

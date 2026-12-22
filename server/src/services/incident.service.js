@@ -5,6 +5,7 @@ import { ApiError } from '../utils/ApiError.js';
 import { buildPaginationMeta, parsePagination } from '../utils/pagination.js';
 import { createNotificationsForUsers } from './notification.service.js';
 import { listActiveStudentsForAccount, listActiveStudentsForRoute } from './student-access.service.js';
+import { deleteStoredImage, saveUploadedImage } from './file-storage.service.js';
 
 export async function listIncidents(user, query) {
   const { page, limit, skip } = parsePagination(query);
@@ -57,11 +58,18 @@ export async function listIncidents(user, query) {
 }
 
 export async function createIncident(user, data, file) {
-  const created = await Incident.create({
-    ...data,
-    reportedBy: user._id,
-    attachmentUrl: file ? `/uploads/${file.filename}` : undefined
-  });
+  const attachmentUrl = file ? await saveUploadedImage(file, 'incidents') : undefined;
+  let created;
+  try {
+    created = await Incident.create({
+      ...data,
+      reportedBy: user._id,
+      attachmentUrl
+    });
+  } catch (error) {
+    await deleteStoredImage(attachmentUrl);
+    throw error;
+  }
 
   const managers = await User.find({
     role: { $in: ['manager', 'admin'] },

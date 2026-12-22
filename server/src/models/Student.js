@@ -41,6 +41,11 @@ const studentSchema = new mongoose.Schema(
       maxlength: 254,
       default: ''
     },
+    searchPrefixes: {
+      type: [String],
+      default: [],
+      select: false
+    },
     guardianMobile: {
       type: String,
       required: [true, 'Guardian mobile number is required'],
@@ -90,6 +95,7 @@ const studentSchema = new mongoose.Schema(
 studentSchema.index({ studentCode: 1 }, { unique: true });
 studentSchema.index({ parentId: 1 });
 studentSchema.index({ routeId: 1 });
+studentSchema.index({ searchPrefixes: 1 });
 
 export const Student = registerModel('Student', studentSchema, 'students', {
   parentId: { collection: 'users' },

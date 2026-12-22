@@ -16,7 +16,7 @@ Firebase reset links are sent by Firebase. Add your deployed website domain to F
 
 SafeRoad can use Firebase's standard Cloud Firestore database for all application records. In Firebase Console, create **Firestore Database** in the same project and choose the database location carefully; Google does not let you change its location later. Keep `MONGO_URI` in `server/.env` for the one-time copy from the current MongoDB database.
 
-After Firestore is created and the Admin service account can access it, run `cd server` then `npm run migrate:firestore`. This copies users, buses, routes, students, trips, incidents, notifications, refresh tokens, and settings. It stops if the target collections already contain records and does not delete MongoDB data. Back up MongoDB before copying. Review the copied record counts, then set `DATABASE_PROVIDER=firestore` in `server/.env` and restart the API. Set the same variable in the Vercel server service after the copy is complete.
+After Firestore is created and the Admin service account can access it, run `cd server` then `npm run migrate:firestore`. This copies users, buses, routes, students, trips, incidents, notifications, refresh tokens, and settings. It stops if the target collections already contain records and does not delete MongoDB data. Back up MongoDB before copying. Review the copied record counts, then set `DATABASE_PROVIDER=firestore` in `server/.env` and restart the API. Set the same variable in the Vercel server service after the copy is complete. Deploy Firestore indexes with `firebase deploy --only firestore:indexes`, then run `npm run backfill:student-search` from `server` with the same database settings to prepare existing student records for fast search.
 
 Google login uses Firebase Auth, while SafeRoad's API continues to check user roles and school approval before returning school data. Firestore access stays on the server; the browser does not get direct database access.
 
@@ -38,6 +38,7 @@ Your school's buses, routes, student records, and accounts are stored in its Fir
 
 - Node.js 24.x (matches the server runtime)
 - A Firebase project with Authentication and a Cloud Firestore database
+- A Firebase Storage bucket if the school wants to save profile, bus, or incident pictures
 - MongoDB only if you are copying the current MongoDB records into Firestore
 
 ## Start the project on Windows
@@ -104,10 +105,10 @@ This repository uses two Vercel services: `client` for the website and `server` 
 
 1. Import this repository in Vercel with the repository root as the project root.
 2. Add these environment variables to the Vercel project:
-   - For the **server** service: `DATABASE_PROVIDER=firestore`, `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`, `JWT_ACCESS_SECRET`, and `JWT_REFRESH_SECRET`. Use different long random values for both JWT secrets.
+   - For the **server** service: `DATABASE_PROVIDER=firestore`, `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`, `FIREBASE_STORAGE_BUCKET`, `JWT_ACCESS_SECRET`, and `JWT_REFRESH_SECRET`. Use different long random values for both JWT secrets. Copy the exact bucket name from Firebase Console → Storage; do not guess it.
    - For the **client** service: `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, and `VITE_FIREBASE_APP_ID` from the Firebase web app settings.
 3. Add the deployed website domain to Firebase Authentication's authorized domains, then deploy. Vercel sends `/api/*` to the API, and all other paths to the website.
 
 For local Vercel routing, use a Vercel CLI release that supports Services and run `vercel dev --local` from the repository root. The Services feature is currently in beta on Vercel. The CLI installed in this workspace (54.14.2) does not understand service-target rewrites, so local Vercel routing still needs verification with a newer compatible CLI.
 
-**File upload limit:** Profile, bus, and incident images currently save to the server's local disk and use `/uploads/*` URLs. This config sends those URLs to the website, and Vercel server files are not durable between runs. Set up durable object storage and add its public image route before relying on image uploads in production.
+Profile, bus, and incident images are uploaded to the configured Firebase Storage bucket. Set `FIREBASE_STORAGE_BUCKET` to the exact bucket name from Firebase Console → Storage. Uploads use a 2 MB per-image limit and JPEG, PNG, or WebP formats.

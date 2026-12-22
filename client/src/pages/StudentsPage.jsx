@@ -259,7 +259,7 @@ export function StudentsPage() {
             <Input
               aria-label="Search students"
               leadingIcon={Search}
-              placeholder="Search student name or code..."
+              placeholder="Type name, student ID, or class"
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);

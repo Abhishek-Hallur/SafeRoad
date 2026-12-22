@@ -216,7 +216,7 @@ export function DriverNavigationScreen() {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div className="screen-header" style={{ marginBottom: 0 }}>
         <div>
-          <h1 className="screen-title">Navigation</h1>
+          <h1 className="screen-title">My bus</h1>
           <p className="screen-subtitle">
             {route ? `${route.name} (${route.code})` : 'No route assigned'}
             {bus ? ` · Bus ${bus.busNumber}` : ''}
@@ -237,8 +237,8 @@ export function DriverNavigationScreen() {
 
       {!bus && !activeTrip ? (
         <EmptyState
-          title="No route assigned"
-          description="Ask your school transport office to assign your bus, route, and trip. You do not need a student ID."
+            title="No bus trip is assigned"
+            description="Please call the school transport office for your bus and trip details."
         />
       ) : (
         <>
@@ -246,7 +246,7 @@ export function DriverNavigationScreen() {
             <MapPin size={18} color={gpsState.status === 'live' ? 'var(--emerald-ink)' : gpsState.status === 'error' ? 'var(--danger-ink)' : 'var(--text-muted)'} aria-hidden="true" />
             <div>
               <strong style={{ display: 'block', fontSize: '0.9rem' }}>
-                {gpsState.status === 'live' ? 'GPS is sharing' : gpsState.status === 'error' ? 'GPS needs attention' : 'GPS status'}
+                {gpsState.status === 'live' ? 'Phone location is sharing' : gpsState.status === 'error' ? 'Phone location needs attention' : 'Phone location status'}
               </strong>
               <span style={{ color: 'var(--text-secondary)', fontSize: '0.82rem' }}>{gpsState.message}</span>
             </div>
@@ -280,7 +280,7 @@ export function DriverNavigationScreen() {
                   className="mono"
                   style={{ fontSize: '1.25rem', fontWeight: 600, lineHeight: 1.2, color: 'var(--primary-ink)', textAlign: 'right' }}
                 >
-                  {nextStop.etaMinutes} min ETA
+                  {nextStop.etaMinutes} min away
                 </div>
               ) : null}
             </div>
@@ -290,10 +290,10 @@ export function DriverNavigationScreen() {
                 {activeTrip.status === 'scheduled' ? (
                   <>
                     <Button size="lg" variant={busScanConfirmed ? 'secondary' : 'primary'} onClick={() => setBusScanOpen(true)}>
-                      <QrCode size={17} aria-hidden="true" /> {busScanConfirmed ? 'Bus checked' : 'Scan assigned bus'}
+                      <QrCode size={17} aria-hidden="true" /> {busScanConfirmed ? 'Bus checked' : 'Scan bus sticker'}
                     </Button>
                     <Button size="lg" loading={tripAction.isPending} disabled={!busScanConfirmed} onClick={() => tripAction.mutate({ action: 'start', busNumber: bus?.busNumber })}>
-                    Start route
+                    Start trip
                     </Button>
                   </>
                 ) : null}
@@ -305,7 +305,7 @@ export function DriverNavigationScreen() {
                       loading={tripAction.isPending}
                       onClick={() => tripAction.mutate({ action: 'complete' })}
                     >
-                      Finish route
+                      End trip
                     </Button>
                     <Button
                       size="lg"
@@ -313,7 +313,7 @@ export function DriverNavigationScreen() {
                       onClick={() => setDelayModalOpen(true)}
                     >
                       <Clock size={16} aria-hidden="true" />
-                      <span>Flag delay</span>
+                      <span>Tell school: bus is late</span>
                     </Button>
                   </>
                 ) : null}
@@ -332,9 +332,9 @@ export function DriverNavigationScreen() {
             />
           </Card>
 
-          <div className="grid-kpi" aria-label="Trip student counts">
+          <div className="grid-kpi" aria-label="Students on this trip">
             <StatCard label="Total students" value={totalStudents} hint="On this trip list" />
-            <StatCard label="Checked in" value={checkedInCount} hint="At the pickup point" iconTone="amber" />
+            <StatCard label="At pickup" value={checkedInCount} hint="Waiting at the stop" iconTone="amber" />
             <StatCard label="On bus" value={onBusCount} hint="Boarded this bus" iconTone="green" />
             <StatCard label="Absent" value={absentCount} hint="Marked absent" iconTone="neutral" />
             <StatCard label="Remaining" value={remainingCount} hint="Still to check in" iconTone="neutral" />
@@ -343,7 +343,7 @@ export function DriverNavigationScreen() {
           <Card>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
               <div>
-                <h2 style={{ margin: 0 }}>Student boarding list</h2>
+                <h2 style={{ margin: 0 }}>Students on this trip</h2>
                 <p style={{ margin: '4px 0 0', color: 'var(--text-secondary)', fontSize: 'var(--text-caption)' }}>
                   Edit this trip list before it starts. School student records stay managed by the school.
                 </p>
@@ -393,15 +393,15 @@ export function DriverNavigationScreen() {
                           <Badge status={entry.status} />
                         </div>
                         <div style={{ marginTop: 4, color: 'var(--text-secondary)', fontSize: 'var(--text-caption)' }}>
-                          Pickup: {pickupLabel}
+                          Pickup place: {pickupLabel}
                         </div>
                       </div>
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                         {canUpdateBoarding ? (
                           <>
-                            <Button size="sm" variant={entry.status === 'checked_in' ? 'primary' : 'secondary'} disabled={checkinMutation.isPending} onClick={() => checkinMutation.mutate({ studentId, status: 'checked_in' })}>Checked in</Button>
+                            <Button size="sm" variant={entry.status === 'checked_in' ? 'primary' : 'secondary'} disabled={checkinMutation.isPending} onClick={() => checkinMutation.mutate({ studentId, status: 'checked_in' })}>At pickup</Button>
                             <Button size="sm" variant={entry.status === 'picked_up' ? 'primary' : 'secondary'} disabled={checkinMutation.isPending} onClick={() => checkinMutation.mutate({ studentId, status: 'picked_up' })}>On bus</Button>
-                            <Button size="sm" variant={entry.status === 'dropped_off' ? 'primary' : 'ghost'} disabled={checkinMutation.isPending} onClick={() => checkinMutation.mutate({ studentId, status: 'dropped_off' })}>Dropped off</Button>
+                            <Button size="sm" variant={entry.status === 'dropped_off' ? 'primary' : 'ghost'} disabled={checkinMutation.isPending} onClick={() => checkinMutation.mutate({ studentId, status: 'dropped_off' })}>Got off</Button>
                             <Button size="sm" variant={entry.status === 'absent' ? 'danger' : 'ghost'} disabled={checkinMutation.isPending} onClick={() => checkinMutation.mutate({ studentId, status: 'absent' })}>Absent</Button>
                           </>
                         ) : null}
@@ -422,7 +422,7 @@ export function DriverNavigationScreen() {
 
           {route?.stops?.length ? (
             <Card>
-              <h2 style={{ margin: '0 0 12px' }}>Route stops</h2>
+              <h2 style={{ margin: '0 0 12px' }}>Stops on this trip</h2>
               <div className="stop-timeline">
                 {route.stops.map((stop) => {
                   const eta = stopEtas.find((s) => String(s.stopId) === String(stop._id));
@@ -458,7 +458,7 @@ export function DriverNavigationScreen() {
       <Modal
         isOpen={addStudentsOpen}
         title="Add a student to this trip"
-        subtitle="Only active students already assigned to this route can be added. This does not create a school record."
+        subtitle="You can add students already assigned to this route. This will not create a school record."
         onClose={() => setAddStudentsOpen(false)}
       >
         {eligibleStudentsQuery.isLoading ? <LoadingState rows={3} label="Loading eligible students" /> : null}

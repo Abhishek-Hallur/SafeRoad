@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { Filter } from 'firebase-admin/firestore';
 import { getFirebaseFirestore } from './firebase-admin.js';
 
-const ARRAY_FIELDS = new Set(['linkedAccountIds']);
+const ARRAY_FIELDS = new Set(['linkedAccountIds', 'searchPrefixes']);
 
 function plain(value) {
   if (value == null) return value;
@@ -86,7 +86,15 @@ function firestoreFilter(filter) {
           if (!value) return null;
           operatorParts.push(Filter.where(field, '!=', null));
         } else {
-          const opMap = { $in: 'in', $nin: 'not-in', $ne: '!=', $gt: '>', $gte: '>=', $lt: '<', $lte: '<=' };
+          const opMap = {
+            $in: ARRAY_FIELDS.has(field) ? 'array-contains-any' : 'in',
+            $nin: 'not-in',
+            $ne: '!=',
+            $gt: '>',
+            $gte: '>=',
+            $lt: '<',
+            $lte: '<='
+          };
           if (!opMap[operator]) {
             if (operator === '$options') continue;
             if (operator === '$regex') return null;

@@ -5,6 +5,7 @@ import { ApiError } from '../utils/ApiError.js';
 import { buildPaginationMeta, parsePagination } from '../utils/pagination.js';
 import { listActiveStudentsForAccount } from './student-access.service.js';
 import { env } from '../config/env.js';
+import { deleteStoredImage, saveUploadedImage } from './file-storage.service.js';
 
 async function validateBusAssignments({ driverId, assignedRouteId }) {
   if (driverId) {
@@ -117,42 +118,62 @@ export async function getBusById(id, user) {
 export async function createBus(data, file) {
   await validateBusAssignments(data);
 
+  const photoUrl = file ? await saveUploadedImage(file, 'buses') : '';
   const payload = {
     ...data,
-    ...(file ? { photoUrl: `/uploads/${file.filename}` } : {})
+    ...(file ? { photoUrl } : {})
   };
 
-  const created = await Bus.create(payload);
+  let created;
+  try {
+    created = await Bus.create(payload);
+  } catch (error) {
+    await deleteStoredImage(photoUrl);
+    throw error;
+  }
   return getBusById(created._id);
 }
 
 export async function updateBus(id, data, file) {
   await validateBusAssignments(data);
 
+  const existing = file ? await Bus.findById(id).select('photoUrl').lean() : null;
+  if (file && !existing) throw new ApiError(404, 'NOT_FOUND', 'Bus not found');
+  const photoUrl = file ? await saveUploadedImage(file, 'buses') : '';
   const updates = {
     ...data,
-    ...(file ? { photoUrl: `/uploads/${file.filename}` } : {})
+    ...(file ? { photoUrl } : {})
   };
 
-  const updated = await Bus.findByIdAndUpdate(
-    id,
-    { $set: updates },
-    { returnDocument: 'after', runValidators: true }
-  )
-    .populate('driverId', 'name email phone driverMeta')
-    .populate('assignedRouteId', 'name code direction estimatedDurationMinutes')
-    .lean();
+  let updated;
+  try {
+    updated = await Bus.findByIdAndUpdate(
+      id,
+      { $set: updates },
+      { returnDocument: 'after', runValidators: true }
+    )
+      .populate('driverId', 'name email phone driverMeta')
+      .populate('assignedRouteId', 'name code direction estimatedDurationMinutes')
+      .lean();
+  } catch (error) {
+    await deleteStoredImage(photoUrl);
+    throw error;
+  }
 
   if (!updated) {
+    await deleteStoredImage(photoUrl);
     throw new ApiError(404, 'NOT_FOUND', 'Bus not found');
   }
+  if (file && existing?.photoUrl) await deleteStoredImage(existing.photoUrl);
   return updated;
 }
 
 export async function deleteBus(id) {
+  const existing = await Bus.findById(id).select('photoUrl').lean();
   const deleted = await Bus.findByIdAndDelete(id).lean();
   if (!deleted) {
     throw new ApiError(404, 'NOT_FOUND', 'Bus not found');
   }
+  if (existing?.photoUrl) await deleteStoredImage(existing.photoUrl);
   return { deleted: true };
 }

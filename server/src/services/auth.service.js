@@ -11,6 +11,7 @@ import { User } from '../models/User.js';
 import { ApiError } from '../utils/ApiError.js';
 import { normalizeIndianMobile } from '../utils/indianPhone.js';
 import { generateOpaqueToken, hashToken, signAccessToken } from '../utils/tokens.js';
+import { deleteStoredImage, saveUploadedImage } from './file-storage.service.js';
 
 const BCRYPT_ROUNDS = 10;
 
@@ -303,18 +304,24 @@ export async function updateUserAvatar(userId, file) {
 
   const existing = await User.findById(userId).select('avatarUrl').lean();
   if (!existing) {
-    await unlinkLocalUpload(`/uploads/${file.filename}`);
     throw new ApiError(404, 'NOT_FOUND', 'User not found');
   }
 
-  const nextAvatarUrl = `/uploads/${file.filename}`;
-  const updated = await User.findByIdAndUpdate(
-    userId,
-    { $set: { avatarUrl: nextAvatarUrl } },
-    { returnDocument: 'after', runValidators: true }
-  ).lean();
+  const nextAvatarUrl = await saveUploadedImage(file, 'avatars');
+  let updated;
+  try {
+    updated = await User.findByIdAndUpdate(
+      userId,
+      { $set: { avatarUrl: nextAvatarUrl } },
+      { returnDocument: 'after', runValidators: true }
+    ).lean();
+  } catch (error) {
+    await deleteStoredImage(nextAvatarUrl);
+    throw error;
+  }
 
   if (existing.avatarUrl && existing.avatarUrl !== nextAvatarUrl) {
+    await deleteStoredImage(existing.avatarUrl);
     await unlinkLocalUpload(existing.avatarUrl);
   }
 
@@ -334,6 +341,7 @@ export async function removeUserAvatar(userId) {
   ).lean();
 
   if (existing.avatarUrl) {
+    await deleteStoredImage(existing.avatarUrl);
     await unlinkLocalUpload(existing.avatarUrl);
   }
 

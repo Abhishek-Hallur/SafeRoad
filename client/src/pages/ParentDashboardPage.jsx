@@ -65,16 +65,20 @@ export function ParentDashboardPage() {
   const totalStops = active?.stopEtas?.length || 0;
   const passedStops = active?.stopEtas?.filter((s) => s.status === 'passed').length || 0;
   const boardingStatus = active?.todayCheckin?.status || 'pending';
-  const boardingLabel = boardingStatus
-    .replace(/_/g, ' ')
-    .replace(/\b\w/g, (c) => c.toUpperCase());
+  const boardingLabel = {
+    pending: 'Waiting for bus',
+    checked_in: 'At pickup stop',
+    picked_up: 'On bus',
+    dropped_off: 'Got off bus',
+    absent: 'Not on bus'
+  }[boardingStatus] || 'School update pending';
   const isDelayed = active?.activeTrip?.status === 'delayed';
 
   const etaHeadline = active?.etaToChildStop
     ? active.etaToChildStop.status === 'passed'
       ? 'Passed'
-      : `About ${active.etaToChildStop.etaMinutes} min away`
-    : 'Bus trip planned';
+      : `Bus in ${active.etaToChildStop.etaMinutes} min`
+    : 'No trip started yet';
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -91,8 +95,8 @@ export function ParentDashboardPage() {
             </div>
           </div>
           <EmptyState
-            title="No student is linked to your account yet"
-            description="Please contact the school office and ask them to link your account to your child’s school record."
+            title="Your child is not linked yet"
+            description="Please call the school office and ask them to connect your account to your child."
           />
         </>
       ) : (
@@ -148,7 +152,7 @@ export function ParentDashboardPage() {
               ) : null}
               <Link to="/notifications" className="btn btn-secondary btn-sm">
                 <Bell size={16} strokeWidth={1.5} aria-hidden="true" />
-                <span>Alerts</span>
+                <span>Bus updates</span>
               </Link>
               <Link to="/incidents" className="btn btn-primary btn-sm">
                 <ShieldAlert size={16} strokeWidth={1.5} aria-hidden="true" />
@@ -160,23 +164,23 @@ export function ParentDashboardPage() {
           {/* 4-Card Family Transit KPI Strip */}
           <div className="grid-kpi">
             <StatCard
-              label="Assigned bus"
-              value={active.bus?.busNumber || 'Unassigned'}
-              hint={active.bus?.driverId?.name ? `Driver ${active.bus.driverId.name}` : 'Awaiting driver'}
+              label="Your bus"
+              value={active.bus?.busNumber || 'Not assigned'}
+              hint={active.bus?.driverId?.name ? `Driver: ${active.bus.driverId.name}` : 'School has not assigned a driver yet'}
               icon={Bus}
               iconTone="primary"
             />
             <StatCard
-              label="Estimated arrival"
+              label="Bus arrival"
               value={etaHeadline}
               valueTone={isDelayed ? 'amber' : 'primary'}
-              hint={active.etaToChildStop?.name || 'Target stop'}
+              hint={active.etaToChildStop?.name || 'Your pickup stop'}
               hintTone={isDelayed ? 'amber' : undefined}
               icon={Clock}
               iconTone={isDelayed ? 'amber' : 'green'}
             />
             <StatCard
-              label="Bus pickup status"
+              label="Your child’s trip"
               value={boardingLabel}
               valueTone={boardingStatus === 'picked_up' ? 'green' : boardingStatus === 'absent' ? 'danger' : undefined}
               hint={active.activeTrip ? (isDelayed ? `Late by ${active.activeTrip.delayMinutes || 0} min` : 'Bus is on the way') : 'Bus trip planned'}
@@ -185,7 +189,7 @@ export function ParentDashboardPage() {
               iconTone={boardingStatus === 'picked_up' ? 'green' : 'neutral'}
             />
             <StatCard
-              label="Route code"
+              label="Route"
               value={active.route?.code || '—'}
               hint={totalStops ? `${passedStops}/${totalStops} stops cleared` : 'Assigned corridor'}
               icon={RouteIcon}
@@ -199,7 +203,7 @@ export function ParentDashboardPage() {
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
                   <h2 className="font-display" style={{ margin: 0, fontSize: '1.0625rem', fontWeight: 500 }}>
-                    Live location tracking
+                    Where is the bus?
                   </h2>
                   <Badge tone={isDelayed ? 'amber' : 'primary'} dot={isDelayed ? 'amber' : undefined}>
                     {active.etaToChildStop
@@ -211,7 +215,7 @@ export function ParentDashboardPage() {
                 </div>
                 <Link to="/tracking" className="btn btn-secondary btn-sm">
                   <Maximize2 size={16} strokeWidth={1.5} aria-hidden="true" />
-                  <span>Full map</span>
+                  <span>See larger map</span>
                 </Link>
               </div>
 
@@ -255,7 +259,7 @@ export function ParentDashboardPage() {
                 <div className="telemetry-dark-cell">
                   <div style={{ fontSize: '0.75rem', color: 'var(--telemetry-muted)' }}>Speed</div>
                   <div className="font-display tabular-nums" style={{ fontSize: '1.25rem', fontWeight: 500, color: 'var(--telemetry-text)', marginTop: 4 }}>
-                    {hasSpeedReading ? `${speedKmh} km/h` : 'Waiting for GPS'}
+                    {hasSpeedReading ? `${speedKmh} km/h` : 'Waiting for bus location'}
                   </div>
                 </div>
                 <div className="telemetry-dark-cell">
