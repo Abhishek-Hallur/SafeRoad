@@ -4,7 +4,7 @@ import { registerModel } from './registerModel.js';
 const passkeyChallengeSchema = new mongoose.Schema({
   tokenId: { type: String, required: true, trim: true },
   userId: { type: mongoose.Schema.Types.ObjectId, required: true, ref: 'User' },
-  purpose: { type: String, required: true, enum: ['registration', 'authentication'] },
+  purpose: { type: String, required: true, enum: ['registration', 'authentication', 'trip_start', 'trip_complete'] },
   expiresAt: { type: Date, required: true },
   consumedAt: { type: Date, default: null }
 }, { timestamps: true });

@@ -238,9 +238,6 @@ export function LandingPage() {
                 </Link>
               </div>
 
-              <p style={{ margin: '12px 0 0', color: 'var(--text-secondary)', fontSize: 'var(--text-label)' }}>
-                School staff? <Link to="/login/admin" className="inline-action-link">Sign in here</Link>
-              </p>
 
               <div className="tracko-hero-proof" aria-label="School transport service features">
                 <span><MapPin size={15} aria-hidden="true" /> Bus route</span>
@@ -535,7 +532,6 @@ export function LandingPage() {
             <a href="#benefits">For families</a>
             <Link to="/login/parent">Parent sign-in</Link>
             <Link to="/login/driver">Driver sign-in</Link>
-            <Link to="/login/admin">School staff sign-in</Link>
           </div>
 
           <p style={{ margin: 0, fontSize: 'var(--text-caption)', color: 'var(--text-muted)' }}>

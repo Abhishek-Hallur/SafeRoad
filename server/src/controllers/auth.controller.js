@@ -126,6 +126,11 @@ export const passkeyAuthenticationVerify = asyncHandler(async (req, res) => {
   return sendSuccess(res, result);
 });
 
+export const tripPasskeyOptions = asyncHandler(async (req, res) => {
+  const result = await passkeyService.makeTripActionOptions(req.user._id, req.body.tripId, req.body.action);
+  return sendSuccess(res, result);
+});
+
 export const changePassword = asyncHandler(async (req, res) => {
   await authService.changeUserPassword(req.user._id, req.body);
   clearRefreshCookie(res);

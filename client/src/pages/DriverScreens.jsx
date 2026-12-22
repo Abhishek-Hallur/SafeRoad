@@ -1,3 +1,4 @@
+import { startAuthentication } from '@simplewebauthn/browser';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Clock, MapPin, Plus, QrCode, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -109,15 +110,26 @@ export function DriverNavigationScreen() {
   });
 
   const tripAction = useMutation({
-    mutationFn: async ({ action, busNumber }) => api.post(`/trips/${activeTrip._id}/${action}`, busNumber ? { busNumber } : {}),
+    mutationFn: async ({ action, busNumber }) => {
+      const optionsResponse = await api.post('/auth/passkeys/trip/options', { tripId: activeTrip._id, action });
+      const { options, challengeToken } = optionsResponse.data.data;
+      const credential = await startAuthentication({ optionsJSON: options });
+      return api.post(`/trips/${activeTrip._id}/${action}`, {
+        ...(busNumber ? { busNumber } : {}),
+        challengeToken,
+        credential
+      });
+    },
     onSuccess: (_, variables) => {
       setActionError('');
       queryClient.invalidateQueries({ queryKey: ['driver', 'live'] });
       queryClient.invalidateQueries({ queryKey: ['trip', activeTrip?._id] });
-      if (variables.action === 'start') setBanner('Route started.');
-      if (variables.action === 'complete') setBanner('Route completed.');
+      if (variables.action === 'start') setBanner('Checked in. Your route has started.');
+      if (variables.action === 'complete') setBanner('Checked out. Your route is finished.');
     },
-    onError: (err) => setActionError(getApiErrorMessage(err, 'Could not update route'))
+    onError: (err) => setActionError(err?.name === 'NotAllowedError'
+      ? 'The phone check was cancelled. Try again and confirm with face, fingerprint, or device PIN.'
+      : getApiErrorMessage(err, 'Could not update route'))
   });
 
   const delayMutation = useMutation({
@@ -293,7 +305,7 @@ export function DriverNavigationScreen() {
                       <QrCode size={17} aria-hidden="true" /> {busScanConfirmed ? 'Bus checked' : 'Scan bus sticker'}
                     </Button>
                     <Button size="lg" loading={tripAction.isPending} disabled={!busScanConfirmed} onClick={() => tripAction.mutate({ action: 'start', busNumber: bus?.busNumber })}>
-                    Start trip
+                    Check in & start trip
                     </Button>
                   </>
                 ) : null}
@@ -305,7 +317,7 @@ export function DriverNavigationScreen() {
                       loading={tripAction.isPending}
                       onClick={() => tripAction.mutate({ action: 'complete' })}
                     >
-                      End trip
+                      Check out & finish trip
                     </Button>
                     <Button
                       size="lg"
@@ -316,6 +328,11 @@ export function DriverNavigationScreen() {
                       <span>Tell school: bus is late</span>
                     </Button>
                   </>
+                ) : null}
+                {['scheduled', 'in_progress', 'delayed'].includes(activeTrip.status) ? (
+                  <span style={{ width: '100%', color: 'var(--text-muted)', fontSize: 'var(--text-caption)' }}>
+                    Face, fingerprint, or your phone PIN is checked when you start and finish the trip.
+                  </span>
                 ) : null}
               </div>
             ) : null}

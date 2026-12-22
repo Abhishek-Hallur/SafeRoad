@@ -20,6 +20,7 @@ router.post('/firebase/session', authEndpointLimiter, requireFirebaseIdentity, a
 router.post('/register', authEndpointLimiter, requireFirebaseIdentity, validate({ body: registerSchema }), authController.register);
 router.post('/passkeys/authentication/options', authEndpointLimiter, validate({ body: z.object({ email: z.string().email().max(254) }) }), authController.passkeyAuthenticationOptions);
 router.post('/passkeys/authentication/verify', authEndpointLimiter, validate({ body: z.object({ email: z.string().email().max(254), challengeToken: z.string().min(20).max(2000), credential: z.record(z.unknown()) }) }), authController.passkeyAuthenticationVerify);
+router.post('/passkeys/trip/options', requireAuth, requireRoles('driver'), authEndpointLimiter, validate({ body: z.object({ tripId: z.string().min(1).max(64), action: z.enum(['start', 'complete']) }) }), authController.tripPasskeyOptions);
 router.get('/passkeys', requireAuth, requireRoles('driver'), authController.listPasskeys);
 router.post('/passkeys/registration/options', requireAuth, requireRoles('driver'), authController.passkeyRegistrationOptions);
 router.post('/passkeys/registration/verify', requireAuth, requireRoles('driver'), validate({ body: z.object({ challengeToken: z.string().min(20).max(2000), credential: z.record(z.unknown()), name: z.string().trim().max(60).optional() }) }), authController.savePasskey);

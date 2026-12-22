@@ -18,22 +18,22 @@ function relyingParty() {
   return { origin: origin.origin, rpID: env.WEBAUTHN_RP_ID || origin.hostname };
 }
 
-async function signChallenge(userId, challenge, purpose) {
+async function signChallenge(userId, challenge, purpose, context = undefined) {
   const tokenId = randomUUID();
   const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
   await PasskeyChallenge.deleteMany({ expiresAt: { $lte: new Date() } });
   await PasskeyChallenge.create({ tokenId, userId, purpose, expiresAt });
   return jwt.sign(
-    { sub: String(userId), challenge, purpose, jti: tokenId },
+    { sub: String(userId), challenge, purpose, jti: tokenId, ...(context ? { context: String(context) } : {}) },
     env.JWT_ACCESS_SECRET,
     { expiresIn: '5m', issuer: CHALLENGE_ISSUER }
   );
 }
 
-async function readChallenge(token, purpose, userId) {
+async function readChallenge(token, purpose, userId, context = undefined) {
   try {
     const payload = jwt.verify(token, env.JWT_ACCESS_SECRET, { issuer: CHALLENGE_ISSUER });
-    if (payload.purpose !== purpose || String(payload.sub) !== String(userId) || !payload.challenge || !payload.jti) {
+    if (payload.purpose !== purpose || String(payload.sub) !== String(userId) || !payload.challenge || !payload.jti || (context && String(payload.context) !== String(context))) {
       throw new Error('Mismatched passkey challenge');
     }
     const consumed = await PasskeyChallenge.findOneAndUpdate(
@@ -147,6 +147,59 @@ export async function makeAuthenticationOptions(email) {
     userVerification: 'required'
   });
   return { options, challengeToken: await signChallenge(user._id, options.challenge, 'authentication') };
+}
+
+export async function makeTripActionOptions(userId, tripId, action) {
+  const user = await User.findById(userId).select('+passkeys').lean();
+  ensureDriver(user);
+  const passkeys = user.passkeys || [];
+  if (!passkeys.length) {
+    throw new ApiError(409, 'DRIVER_PASSKEY_SETUP_REQUIRED', 'Set up face, fingerprint, or device PIN in Driver Profile before starting or ending a trip.');
+  }
+  const { rpID } = relyingParty();
+  const options = await generateAuthenticationOptions({
+    rpID,
+    allowCredentials: passkeys.map(({ credentialId, transports }) => ({ id: credentialId, transports })),
+    userVerification: 'required'
+  });
+  const purpose = action === 'start' ? 'trip_start' : 'trip_complete';
+  return { options, challengeToken: await signChallenge(user._id, options.challenge, purpose, tripId) };
+}
+
+export async function verifyTripAction({ userId, tripId, action, challengeToken, credential }) {
+  const user = await User.findById(userId).select('+passkeys').lean();
+  ensureDriver(user);
+  const passkey = (user.passkeys || []).find((item) => item.credentialId === credential?.id);
+  if (!passkey) throw new ApiError(401, 'PASSKEY_NOT_RECOGNIZED', 'This phone is not set up for your driver account. Set it up in Driver Profile first.');
+  const purpose = action === 'start' ? 'trip_start' : 'trip_complete';
+  const expectedChallenge = await readChallenge(challengeToken, purpose, user._id, tripId);
+  const { origin, rpID } = relyingParty();
+  let verification;
+  try {
+    verification = await verifyAuthenticationResponse({
+      response: credential,
+      expectedChallenge,
+      expectedOrigin: origin,
+      expectedRPID: rpID,
+      requireUserVerification: true,
+      credential: {
+        id: passkey.credentialId,
+        publicKey: new Uint8Array(Buffer.from(passkey.publicKey, 'base64url')),
+        counter: passkey.counter,
+        transports: passkey.transports
+      }
+    });
+  } catch {
+    throw new ApiError(401, 'DRIVER_TRIP_CONFIRMATION_FAILED', 'The phone check did not finish. Try the face, fingerprint, or device PIN again.');
+  }
+  if (!verification.verified) {
+    throw new ApiError(401, 'DRIVER_TRIP_CONFIRMATION_FAILED', 'The phone check did not finish. Try again.');
+  }
+  const updatedPasskeys = (user.passkeys || []).map((item) => item.credentialId === passkey.credentialId
+    ? { ...item, counter: verification.authenticationInfo.newCounter }
+    : item);
+  await User.findByIdAndUpdate(user._id, { $set: { passkeys: updatedPasskeys } });
+  return { verified: true };
 }
 
 export async function verifyAuthentication({ email, challengeToken, credential }) {

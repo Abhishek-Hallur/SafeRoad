@@ -41,9 +41,9 @@ export function DriverPasskeyCard() {
       <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
         <Fingerprint size={22} aria-hidden="true" />
         <div>
-          <h2 style={{ margin: '0 0 4px' }}>Quick sign-in on this phone</h2>
+          <h2 style={{ margin: '0 0 4px' }}>Set up trip check-in on this phone</h2>
           <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: 'var(--text-caption)' }}>
-            Set up face, fingerprint, or your phone PIN. SafeRoad does not save your face or fingerprint.
+            Set up face, fingerprint, or your phone PIN. You will use it to check in when a trip starts and check out when it ends. SafeRoad does not save your face or fingerprint.
           </p>
         </div>
       </div>

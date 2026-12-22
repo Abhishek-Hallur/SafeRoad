@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { sendPasswordResetEmail } from 'firebase/auth';
-import { ArrowLeft, Bell, Bus, CheckCircle2, Fingerprint, Lock, Mail, MapPin, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, Bell, Bus, CheckCircle2, Lock, Mail, MapPin, ShieldCheck } from 'lucide-react';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Link, useNavigate } from 'react-router-dom';
@@ -100,27 +100,24 @@ function MinimalAuthShell({ title, subtitle, children, audience = 'families' }) 
 
 const PORTAL_LOGIN = {
   parent: { name: 'Parent', title: 'Parent sign-in', subtitle: 'Sign in to see your child’s bus and school updates.', methods: ['password', 'google'], home: '/parent/dashboard' },
-  driver: { name: 'Driver', title: 'Driver sign-in', subtitle: 'Use the email and password given to you by the school.', methods: ['password', 'passkey'], home: '/driver/navigation' },
+  driver: { name: 'Driver', title: 'Driver sign-in', subtitle: 'Use your school email and password, or continue with Google.', methods: ['password', 'google'], home: '/driver/navigation' },
   admin: { name: 'School admin', title: 'School staff sign-in', subtitle: 'For approved school administrators and transport staff.', methods: ['password', 'google'], home: '/dashboard' }
 };
 
 export function LoginPage({ portal = 'parent' }) {
   const portalInfo = PORTAL_LOGIN[portal] || PORTAL_LOGIN.parent;
-  const { login, loginWithGoogle, loginWithPasskey, getAuthErrorMessage, user: signedInUser } = useAuth();
+  const { login, loginWithGoogle, getAuthErrorMessage, user: signedInUser } = useAuth();
   const navigate = useNavigate();
   const [serverError, setServerError] = useState('');
   const [showParentSignupLink, setShowParentSignupLink] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
-  const [isPasskeyLoading, setIsPasskeyLoading] = useState(false);
 
   const {
     register,
-    watch,
     handleSubmit,
     setValue,
     formState: { errors, isSubmitting }
   } = useForm({ resolver: zodResolver(loginSchema) });
-  const emailValue = watch('email', '');
 
   function roleMismatchMessage(user) {
     const matches = portal === 'admin' ? ['admin', 'manager'].includes(user?.role) : user?.role === portal;
@@ -169,21 +166,6 @@ export function LoginPage({ portal = 'parent' }) {
     }
   }
 
-  async function onDriverPasskeyLogin() {
-    setServerError('');
-    setIsPasskeyLoading(true);
-    try {
-      const user = await loginWithPasskey(emailValue);
-      const mismatch = roleMismatchMessage(user);
-      if (mismatch) { setServerError(mismatch); return; }
-      navigate(getHomeRouteForRole(user.role, user.approvalStatus), { replace: true });
-    } catch (err) {
-      setServerError(getAuthErrorMessage(err));
-    } finally {
-      setIsPasskeyLoading(false);
-    }
-  }
-
   return (
     <MinimalAuthShell title={portalInfo.title} subtitle={portalInfo.subtitle} audience={portal}>
       {signedInUser && roleMismatchMessage(signedInUser) ? (
@@ -228,9 +210,6 @@ export function LoginPage({ portal = 'parent' }) {
           <span aria-hidden="true" style={{ fontWeight: 700, fontSize: 18, marginRight: 10, color: '#4285F4' }}>G</span>Continue with Google
         </Button>
       </> : null}
-      {portalInfo.methods.includes('passkey') ? <Button type="button" variant="ghost" size="lg" loading={isPasskeyLoading} disabled={!emailValue || isSubmitting || isGoogleLoading} onClick={onDriverPasskeyLogin} style={{ width: '100%', marginTop: 8 }}>
-        <Fingerprint size={18} aria-hidden="true" /> Use face, fingerprint, or phone PIN
-      </Button> : null}
       <p className="auth-form-subtitle" style={{ marginTop: 10, fontSize: 'var(--text-caption)' }}>
         {portal === 'driver' ? 'Can’t sign in? Ask the school transport office for your driver login.' : portal === 'admin' ? 'Only approved school staff can open the school controls.' : 'Use the email linked to your child. Ask the school if you need help.'}
       </p>
@@ -241,7 +220,7 @@ export function LoginPage({ portal = 'parent' }) {
       </div>
 
       <nav aria-label="Choose another sign-in" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 14px', borderTop: '1px solid var(--border-subtle)', marginTop: 18, paddingTop: 14, fontSize: 'var(--text-caption)' }}>
-        {Object.entries(PORTAL_LOGIN).filter(([key]) => key !== portal).map(([key, info]) => <Link key={key} className="inline-action-link" to={`/login/${key}`}>{info.name} sign-in</Link>)}
+        {Object.entries(PORTAL_LOGIN).filter(([key]) => key !== portal && key !== 'admin').map(([key, info]) => <Link key={key} className="inline-action-link" to={`/login/${key}`}>{info.name} sign-in</Link>)}
       </nav>
 
     </MinimalAuthShell>

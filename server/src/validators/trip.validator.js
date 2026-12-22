@@ -14,7 +14,16 @@ export const createTripSchema = z.object({
   scheduledStartAt: z.coerce.date().optional()
 });
 
-export const startTripSchema = z.object({ busNumber: z.string().trim().min(2).max(24).optional() });
+export const startTripSchema = z.object({
+  busNumber: z.string().trim().min(2).max(24).optional(),
+  challengeToken: z.string().min(20).max(2000).optional(),
+  credential: z.record(z.unknown()).optional()
+});
+
+export const completeTripSchema = z.object({
+  challengeToken: z.string().min(20).max(2000).optional(),
+  credential: z.record(z.unknown()).optional()
+});
 
 export const tripLocationSchema = z.object({
   lat: z.coerce.number().finite().min(-90).max(90),

@@ -6,6 +6,7 @@ import { validate } from '../middleware/validate.js';
 import { idParamSchema } from '../validators/common.validator.js';
 import {
   checkinParamsSchema,
+  completeTripSchema,
   createTripSchema,
   delayTripSchema,
   tripLocationSchema,
@@ -59,7 +60,7 @@ router.post(
 router.post(
   '/:id/complete',
   requireRoles('driver', 'manager', 'admin'),
-  validate({ params: idParamSchema }),
+  validate({ params: idParamSchema, body: completeTripSchema }),
   tripController.complete
 );
 router.patch(
