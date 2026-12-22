@@ -34,7 +34,12 @@ const registerSchema = z.object({
   }
 });
 
-function MinimalAuthShell({ title, subtitle, children }) {
+function MinimalAuthShell({ title, subtitle, children, audience = 'families' }) {
+  const story = {
+    parent: { eyebrow: 'Bus updates for your child', heading: 'Know where your child’s bus is.', detail: 'See the bus route and get updates when your child gets on and off the bus.', features: ['See the bus on the map', 'Know when your child gets on or off', 'Get messages from the school'], note: 'If you are new, ask for a parent account.' },
+    driver: { eyebrow: 'Driver sign-in', heading: 'Your route, ready for today.', detail: 'See your bus, pickup stops, and the students on your trip.', features: ['See your assigned route', 'Mark student pickup and drop-off', 'Tell the school about a delay'], note: 'Use the sign-in details given by your school.' },
+    admin: { eyebrow: 'School staff sign-in', heading: 'Manage school bus trips.', detail: 'Check buses, routes, students, and parent access in one place.', features: ['Manage buses and routes', 'Review parent requests', 'Keep student records up to date'], note: 'Only approved school staff can use this account.' }
+  }[audience] || { eyebrow: 'Bus updates for your child', heading: 'Know where your child’s bus is.', detail: 'See the bus route and get updates when your child gets on and off the bus.', features: [], note: 'If you are new, ask for a parent account.' };
   return (
     <div className="auth-minimal-screen">
       <header className="auth-experience__topbar">
@@ -53,31 +58,27 @@ function MinimalAuthShell({ title, subtitle, children }) {
       </header>
 
       <main className="auth-experience__layout">
-        <aside className="auth-story-panel" aria-label="SafeRoad school bus service for families">
+        <aside className="auth-story-panel" aria-label={story[0]}>
           <div className="auth-story-panel__content">
             <div className="auth-story-panel__eyebrow">
               <ShieldCheck size={16} aria-hidden="true" />
-              School bus updates for your family
+              {story.eyebrow}
             </div>
-            <h2 className="font-display">Know where your child’s bus is.</h2>
-            <p>
-              See the bus route. Get an update when your child gets on and off the bus.
-            </p>
+            <h2 className="font-display">{story.heading}</h2>
+            <p>{story.detail}</p>
             <div className="auth-story-panel__features">
-              <div><MapPin size={17} aria-hidden="true" /><span>See the bus on the map</span></div>
-              <div><CheckCircle2 size={17} aria-hidden="true" /><span>Know when your child gets on or off</span></div>
-              <div><Bell size={17} aria-hidden="true" /><span>Get updates from your school</span></div>
+              {story.features.map((feature, index) => <div key={feature}>{index === 0 ? <MapPin size={17} aria-hidden="true" /> : index === 1 ? <CheckCircle2 size={17} aria-hidden="true" /> : <Bell size={17} aria-hidden="true" />}<span>{feature}</span></div>)}
             </div>
             <div className="auth-story-panel__note">
               <span className="auth-story-panel__note-mark"><Bus size={17} aria-hidden="true" /></span>
-              <span>All your school bus updates in one place.</span>
+              <span>{story.note}</span>
             </div>
           </div>
         </aside>
 
         <section className="auth-form-region" aria-labelledby="auth-form-title">
           <div className="auth-minimal-card">
-            <div className="auth-form-kicker">School bus account</div>
+            <div className="auth-form-kicker">{audience === 'admin' ? 'School staff account' : audience === 'driver' ? 'Driver account' : audience === 'student' ? 'Student account' : 'Parent account'}</div>
             <h1 id="auth-form-title" className="font-display">{title}</h1>
             <p className="auth-form-subtitle">{subtitle}</p>
             {children}
@@ -97,10 +98,18 @@ function MinimalAuthShell({ title, subtitle, children }) {
   );
 }
 
-export function LoginPage() {
-  const { login, loginWithGoogle, loginWithPasskey, getAuthErrorMessage } = useAuth();
+const PORTAL_LOGIN = {
+  parent: { name: 'Parent', title: 'Parent sign-in', subtitle: 'Sign in to see your child’s bus and school updates.', methods: ['password', 'google'], home: '/parent/dashboard' },
+  driver: { name: 'Driver', title: 'Driver sign-in', subtitle: 'Use the email and password given to you by the school.', methods: ['password', 'passkey'], home: '/driver/navigation' },
+  admin: { name: 'School admin', title: 'School staff sign-in', subtitle: 'For approved school administrators and transport staff.', methods: ['password', 'google'], home: '/dashboard' }
+};
+
+export function LoginPage({ portal = 'parent' }) {
+  const portalInfo = PORTAL_LOGIN[portal] || PORTAL_LOGIN.parent;
+  const { login, loginWithGoogle, loginWithPasskey, getAuthErrorMessage, user: signedInUser } = useAuth();
   const navigate = useNavigate();
   const [serverError, setServerError] = useState('');
+  const [showParentSignupLink, setShowParentSignupLink] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [isPasskeyLoading, setIsPasskeyLoading] = useState(false);
 
@@ -113,10 +122,23 @@ export function LoginPage() {
   } = useForm({ resolver: zodResolver(loginSchema) });
   const emailValue = watch('email', '');
 
+  function roleMismatchMessage(user) {
+    const matches = portal === 'admin' ? ['admin', 'manager'].includes(user?.role) : user?.role === portal;
+    if (matches) return '';
+    if (user?.role === 'student') return 'This account is for a student. Ask your parent or guardian to use the parent email saved with the school.';
+    const actual = user?.role === 'manager' ? 'school staff' : PORTAL_LOGIN[user?.role]?.name?.toLowerCase();
+    return actual
+      ? `This email belongs to a ${actual} account. Please use the ${actual} sign-in.`
+      : `This email is not a ${portalInfo.name.toLowerCase()} account. Ask the school if you need help.`;
+  }
+
   async function onSubmit(values) {
     setServerError('');
+    setShowParentSignupLink(false);
     try {
       const user = await login(values);
+      const mismatch = roleMismatchMessage(user);
+      if (mismatch) { setServerError(mismatch); return; }
       navigate(getHomeRouteForRole(user.role, user.approvalStatus), { replace: true });
     } catch (err) {
       setServerError(getAuthErrorMessage(err));
@@ -125,14 +147,20 @@ export function LoginPage() {
 
   async function onGoogleLogin() {
     setServerError('');
+    setShowParentSignupLink(false);
     setIsGoogleLoading(true);
     try {
       const user = await loginWithGoogle();
+      const mismatch = roleMismatchMessage(user);
+      if (mismatch) { setServerError(mismatch); return; }
       navigate(getHomeRouteForRole(user.role, user.approvalStatus), { replace: true });
     } catch (err) {
-      setServerError(err?.response?.status === 404
-        ? 'This email is not linked yet. Choose Create an account, continue with Google, and enter the student ID and mobile number saved by the school.'
-        : getAuthErrorMessage(err));
+      if (err?.response?.status === 404 && portal === 'parent') {
+        setServerError('There is no parent account for this email yet. Send a parent request with your child’s school ID. The school must check and approve it before bus updates appear.');
+        setShowParentSignupLink(true);
+      } else {
+        setServerError(getAuthErrorMessage(err));
+      }
       if (err?.code === 'auth/account-exists-with-different-credential' && err.customData?.email) {
         setValue('email', err.customData.email);
       }
@@ -146,6 +174,8 @@ export function LoginPage() {
     setIsPasskeyLoading(true);
     try {
       const user = await loginWithPasskey(emailValue);
+      const mismatch = roleMismatchMessage(user);
+      if (mismatch) { setServerError(mismatch); return; }
       navigate(getHomeRouteForRole(user.role, user.approvalStatus), { replace: true });
     } catch (err) {
       setServerError(getAuthErrorMessage(err));
@@ -155,18 +185,24 @@ export function LoginPage() {
   }
 
   return (
-    <MinimalAuthShell title="Welcome" subtitle="Sign in to see your school bus updates.">
+    <MinimalAuthShell title={portalInfo.title} subtitle={portalInfo.subtitle} audience={portal}>
+      {signedInUser && roleMismatchMessage(signedInUser) ? (
+        <div className="alert alert-warning" role="status" style={{ marginBottom: 14 }}>
+          You are signed in as a {PORTAL_LOGIN[signedInUser.role]?.name || 'different user'}. Open the right page: <Link className="inline-action-link" to={getHomeRouteForRole(signedInUser.role, signedInUser.approvalStatus)}>Go to my page</Link>.
+        </div>
+      ) : null}
       {serverError ? (
         <div style={{ marginBottom: 14 }}>
           <ErrorState title="Sign-in failed" message={serverError} />
+          {showParentSignupLink ? <p style={{ margin: '10px 0 0', color: 'var(--text-secondary)', fontSize: 'var(--text-label)' }}><Link className="inline-action-link" to="/register">Send a parent account request</Link></p> : null}
         </div>
       ) : null}
 
       <form onSubmit={handleSubmit(onSubmit)} className="auth-form-stack">
         <Input
-          label="Email"
+          label={portal === 'driver' ? 'Driver school email' : portal === 'admin' ? 'Approved school email' : 'Parent email'}
           type="email"
-          placeholder="you@saferoad.edu"
+          placeholder={portal === 'driver' ? 'Email given by your school' : portal === 'admin' ? 'Email approved by the school' : 'Email linked to your child'}
           leadingIcon={Mail}
           error={errors.email?.message}
           {...register('email')}
@@ -180,30 +216,33 @@ export function LoginPage() {
           {...register('password')}
         />
         <Button type="submit" size="lg" className="btn-pill" loading={isSubmitting} disabled={isGoogleLoading} style={{ width: '100%', marginTop: 4 }}>
-          Sign in
+          Sign in as {portalInfo.name}
         </Button>
       </form>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, margin: '18px 0', color: 'var(--text-muted)', fontSize: 'var(--text-caption)' }}>
-        <span aria-hidden="true" style={{ height: 1, flex: 1, background: 'var(--border-subtle)' }} />
-        <span>or</span>
-        <span aria-hidden="true" style={{ height: 1, flex: 1, background: 'var(--border-subtle)' }} />
-      </div>
-      <Button type="button" variant="secondary" size="lg" loading={isGoogleLoading} disabled={isSubmitting} onClick={onGoogleLogin} style={{ width: '100%' }}>
-        <span aria-hidden="true" style={{ fontWeight: 700, fontSize: 18, marginRight: 10, color: '#4285F4' }}>G</span>
-        Continue with Google
-      </Button>
-      <Button type="button" variant="ghost" size="lg" loading={isPasskeyLoading} disabled={!emailValue || isSubmitting || isGoogleLoading} onClick={onDriverPasskeyLogin} style={{ width: '100%', marginTop: 8 }}>
-        <Fingerprint size={18} aria-hidden="true" /> Driver: use face, fingerprint or phone PIN
-      </Button>
+      {portalInfo.methods.includes('google') ? <>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, margin: '18px 0', color: 'var(--text-muted)', fontSize: 'var(--text-caption)' }}>
+          <span aria-hidden="true" style={{ height: 1, flex: 1, background: 'var(--border-subtle)' }} /><span>or</span><span aria-hidden="true" style={{ height: 1, flex: 1, background: 'var(--border-subtle)' }} />
+        </div>
+        <Button type="button" variant="secondary" size="lg" loading={isGoogleLoading} disabled={isSubmitting} onClick={onGoogleLogin} style={{ width: '100%' }}>
+          <span aria-hidden="true" style={{ fontWeight: 700, fontSize: 18, marginRight: 10, color: '#4285F4' }}>G</span>Continue with Google
+        </Button>
+      </> : null}
+      {portalInfo.methods.includes('passkey') ? <Button type="button" variant="ghost" size="lg" loading={isPasskeyLoading} disabled={!emailValue || isSubmitting || isGoogleLoading} onClick={onDriverPasskeyLogin} style={{ width: '100%', marginTop: 8 }}>
+        <Fingerprint size={18} aria-hidden="true" /> Use face, fingerprint, or phone PIN
+      </Button> : null}
       <p className="auth-form-subtitle" style={{ marginTop: 10, fontSize: 'var(--text-caption)' }}>
-        School admins use their approved email. Drivers use the sign-in details given by their school. Parents and students need the ID issued by their school to create an account.
+        {portal === 'driver' ? 'Can’t sign in? Ask the school transport office for your driver login.' : portal === 'admin' ? 'Only approved school staff can open the school controls.' : 'Use the email linked to your child. Ask the school if you need help.'}
       </p>
 
       <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 14, fontSize: 'var(--text-label)' }}>
-        <Link to="/forgot-password" className="inline-action-link">Forgot password?</Link>
-        <Link to="/register" className="inline-action-link">Create an account</Link>
+        <Link to={`/forgot-password?portal=${portal}`} className="inline-action-link">Forgot password?</Link>
+        {portal === 'parent' ? <Link to="/register" className="inline-action-link">Create parent account</Link> : null}
       </div>
+
+      <nav aria-label="Choose another sign-in" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 14px', borderTop: '1px solid var(--border-subtle)', marginTop: 18, paddingTop: 14, fontSize: 'var(--text-caption)' }}>
+        {Object.entries(PORTAL_LOGIN).filter(([key]) => key !== portal).map(([key, info]) => <Link key={key} className="inline-action-link" to={`/login/${key}`}>{info.name} sign-in</Link>)}
+      </nav>
 
     </MinimalAuthShell>
   );
@@ -245,7 +284,9 @@ export function RegisterPage() {
       navigate(getHomeRouteForRole(user.role, user.approvalStatus), { replace: true });
     } catch (err) {
       applyApiErrorsToForm(err, setError);
-      setServerError(getAuthErrorMessage(err));
+      setServerError(err?.response?.data?.error?.code === 'STUDENT_RECORD_MISMATCH'
+        ? 'The school cannot find a student record matching both details. Check the student ID and the mobile number you gave the school. This request has not been sent for approval yet. If either detail is new, ask the school office to update its records first.'
+        : getAuthErrorMessage(err));
     }
   }
 
@@ -297,6 +338,7 @@ export function RegisterPage() {
         </p>
         <input type="hidden" {...register('applicantType')} value="school_parent" />
         <Input label="School student ID or roll number" placeholder="Enter the ID given by your school" autoCapitalize="characters" error={errors.studentCode?.message} {...register('studentCode')} />
+        <p style={{ margin: '-6px 0 0', color: 'var(--text-muted)', fontSize: 'var(--text-caption)' }}>Use the student ID already given by the school. The parent cannot create a new student ID here.</p>
         <Input label="Relationship to student" placeholder="Parent, guardian, etc." error={errors.relationshipToStudent?.message} {...register('relationshipToStudent')} />
         <Input label="Mobile number saved by the school" type="tel" inputMode="tel" placeholder="98765 43210" error={errors.phone?.message} {...register('phone')} />
         <p style={{ margin: '-6px 0 0', color: 'var(--text-muted)', fontSize: 'var(--text-caption)' }}>Enter the same 10-digit mobile number you gave the school (+91).</p>

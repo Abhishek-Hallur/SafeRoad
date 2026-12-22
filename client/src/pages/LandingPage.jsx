@@ -191,10 +191,10 @@ export function LandingPage() {
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <ThemeToggle showLabel className="theme-toggle--hero" />
-            <Link to="/login" className="btn btn-primary btn-sm btn-pill">
+            <Link to="/login/parent" className="btn btn-primary btn-sm btn-pill">
               Parent sign in
             </Link>
-            <Link to="/login" className="btn btn-secondary btn-sm btn-pill">
+            <Link to="/login/driver" className="btn btn-secondary btn-sm btn-pill">
               Driver sign in
             </Link>
           </div>
@@ -225,11 +225,11 @@ export function LandingPage() {
               </p>
 
               <div className="school-hero__actions">
-                <Link to="/login" className="btn btn-coral btn-lg btn-pill">
+                <Link to="/login/parent" className="btn btn-coral btn-lg btn-pill">
                   <span>Parent sign in</span>
                   <ArrowRight size={17} aria-hidden="true" />
                 </Link>
-                <Link to="/login" className="btn btn-secondary btn-lg btn-pill">
+                <Link to="/login/driver" className="btn btn-secondary btn-lg btn-pill">
                   <span>Driver sign in</span>
                   <ArrowRight size={17} aria-hidden="true" />
                 </Link>
@@ -237,6 +237,10 @@ export function LandingPage() {
                   <span>Create an account</span>
                 </Link>
               </div>
+
+              <p style={{ margin: '12px 0 0', color: 'var(--text-secondary)', fontSize: 'var(--text-label)' }}>
+                School staff? <Link to="/login/admin" className="inline-action-link">Sign in here</Link>
+              </p>
 
               <div className="tracko-hero-proof" aria-label="School transport service features">
                 <span><MapPin size={15} aria-hidden="true" /> Bus route</span>
@@ -461,7 +465,7 @@ export function LandingPage() {
                     <li key={feature}><CheckCircle2 size={19} aria-hidden="true" />{feature}</li>
                   ))}
                 </ul>
-                <Link to="/login" className="btn btn-primary btn-lg btn-pill">
+                <Link to="/login/parent" className="btn btn-primary btn-lg btn-pill">
                   Open parent account <ArrowRight size={17} aria-hidden="true" />
                 </Link>
               </div>
@@ -487,7 +491,7 @@ export function LandingPage() {
               Sign in to see the bus route and latest updates. Contact the school transport office if you need help.
             </p>
             <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 12 }}>
-              <Link to="/login" className="btn btn-coral btn-lg btn-pill">
+              <Link to="/login/parent" className="btn btn-coral btn-lg btn-pill">
                 <span>Parent sign in</span>
                 <ArrowRight size={17} aria-hidden="true" />
               </Link>
@@ -529,7 +533,9 @@ export function LandingPage() {
             <a href="#highlights">Transport service</a>
             <a href="#solution">How it works</a>
             <a href="#benefits">For families</a>
-            <Link to="/login">Parent portal</Link>
+            <Link to="/login/parent">Parent sign-in</Link>
+            <Link to="/login/driver">Driver sign-in</Link>
+            <Link to="/login/admin">School staff sign-in</Link>
           </div>
 
           <p style={{ margin: 0, fontSize: 'var(--text-caption)', color: 'var(--text-muted)' }}>

@@ -10,6 +10,16 @@ export function getHomeRouteForRole(role, approvalStatus = 'approved') {
   return '/dashboard';
 }
 
+function getLoginRouteForPath(pathname, allowedRoles) {
+  if (allowedRoles?.length === 1) return allowedRoles[0] === 'student' ? '/login/parent' : `/login/${allowedRoles[0]}`;
+  if (allowedRoles?.includes('admin') && !allowedRoles.includes('driver')) return '/login/admin';
+  if (allowedRoles?.includes('driver')) return '/login/driver';
+  if (pathname.startsWith('/driver')) return '/login/driver';
+  if (pathname.startsWith('/parent')) return '/login/parent';
+  if (pathname.startsWith('/admin') || ['/dashboard', '/buses', '/routes', '/roster', '/drivers', '/users', '/settings', '/approvals'].includes(pathname)) return '/login/admin';
+  return '/login/parent';
+}
+
 export function ProtectedRoute({ allowedRoles, children }) {
   const { user, isAuthenticated, isInitializing } = useAuth();
   const location = useLocation();
@@ -23,7 +33,7 @@ export function ProtectedRoute({ allowedRoles, children }) {
   }
 
   if (!isAuthenticated) {
-    return <Navigate to="/login" state={{ from: location }} replace />;
+    return <Navigate to={getLoginRouteForPath(location.pathname, allowedRoles)} state={{ from: location }} replace />;
   }
 
   const approvalStatus = user.approvalStatus || 'approved';

@@ -1,5 +1,5 @@
 import { Suspense, lazy } from 'react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { AppShell } from './components/AppShell.jsx';
 import { ProtectedRoute, getHomeRouteForRole } from './components/ProtectedRoute.jsx';
 import { LoadingState } from './components/StateBlocks.jsx';
@@ -100,7 +100,7 @@ const AccountApprovalsPage = lazy(() =>
   import('./pages/AccountApprovalPages.jsx').then((m) => ({ default: m.AccountApprovalsPage }))
 );
 
-function PublicOnly({ children }) {
+function PublicOnly({ children, expectedRole }) {
   const { isAuthenticated, user, isInitializing } = useAuth();
   if (isInitializing) {
     return (
@@ -109,8 +109,20 @@ function PublicOnly({ children }) {
       </div>
     );
   }
-  if (isAuthenticated) return <Navigate to={getHomeRouteForRole(user?.role, user?.approvalStatus)} replace />;
+  if (isAuthenticated) {
+    const matchesRole = !expectedRole || (expectedRole === 'admin'
+      ? ['admin', 'manager'].includes(user?.role)
+      : user?.role === expectedRole);
+    if (matchesRole) return <Navigate to={getHomeRouteForRole(user?.role, user?.approvalStatus)} replace />;
+  }
   return children;
+}
+
+function PortalLoginRoute() {
+  const { portal } = useParams();
+  const expectedRole = ['parent', 'driver', 'admin'].includes(portal) ? portal : 'parent';
+  if (portal && !['parent', 'driver', 'admin'].includes(portal)) return <Navigate to="/login/parent" replace />;
+  return <PublicOnly expectedRole={expectedRole}><LoginPage portal={expectedRole} /></PublicOnly>;
 }
 
 export default function App() {
@@ -131,7 +143,8 @@ export default function App() {
             </PublicOnly>
           }
         />
-        <Route path="/login" element={<PublicOnly><LoginPage /></PublicOnly>} />
+        <Route path="/login" element={<Navigate to="/login/parent" replace />} />
+        <Route path="/login/:portal" element={<PortalLoginRoute />} />
         <Route path="/register" element={<PublicOnly><RegisterPage /></PublicOnly>} />
         <Route path="/forgot-password" element={<PublicOnly><ForgotPasswordPage /></PublicOnly>} />
         <Route path="/reset-password" element={<PublicOnly><ResetPasswordPage /></PublicOnly>} />

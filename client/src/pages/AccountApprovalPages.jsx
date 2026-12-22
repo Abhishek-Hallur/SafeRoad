@@ -11,10 +11,10 @@ import { getHomeRouteForRole } from '../components/ProtectedRoute.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 
 const STATUS_COPY = {
-  pending: { title: 'Waiting for school approval', detail: 'The school will check the student ID and mobile number. You can check this page for updates.' },
-  approved: { title: 'Your account is ready', detail: 'Your student record is linked. You can now see the school bus updates.' },
-  rejected: { title: 'The school could not approve this request', detail: 'Please contact the school office. Ask them to check the student ID and mobile number.' },
-  suspended: { title: 'This account cannot be used now', detail: 'Please contact the school office if you think this is a mistake.' }
+  pending: { title: 'Waiting for the school', detail: 'Your request was sent. The school is checking your child’s ID and mobile number. Do not send another request. When approved, the bus page opens here.' },
+  approved: { title: 'Your account is ready', detail: 'The school approved your request. You can now see your child’s school bus updates.' },
+  rejected: { title: 'The school needs to check your details', detail: 'Contact the school office and ask them to check the student ID and mobile number you entered.' },
+  suspended: { title: 'Your account is paused', detail: 'Contact the school office if you think this is a mistake.' }
 };
 
 export function AccountStatusPage() {
@@ -62,7 +62,7 @@ export function AccountStatusPage() {
         ) : null}
         {loadError ? <ErrorState title="Refresh needed" message={loadError} /> : null}
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 24 }}>
-          <Button variant="secondary" onClick={() => statusQuery.refetch()}>Refresh status</Button>
+          <Button variant="secondary" onClick={() => statusQuery.refetch()}>Check again</Button>
           <Button variant="ghost" onClick={async () => { await logout(); navigate('/login', { replace: true }); }}>Sign out ({user?.name})</Button>
         </div>
       </Card>
