@@ -22,14 +22,11 @@ import { Button } from './Button.jsx';
 import { ProfileAvatar } from './ProfileAvatar.jsx';
 import { ThemeToggle } from './ThemeToggle.jsx';
 
-const ADMIN_SECONDARY_TABS = [
-  { to: '/buses', label: 'Buses', icon: Bus },
-  { to: '/routes', label: 'Routes', icon: RouteIcon },
+const ADMIN_MORE_TABS = [
   { to: '/trips', label: 'Trips', icon: ClipboardList },
-  { to: '/roster', label: 'Students', icon: Users },
   { to: '/drivers', label: 'Drivers', icon: User },
-  { to: '/settings', label: 'Settings', icon: Settings },
-  { to: '/approvals', label: 'Sign-up requests', icon: UserCheck }
+  { to: '/approvals', label: 'Parent requests', icon: UserCheck },
+  { to: '/settings', label: 'Settings', icon: Settings }
 ];
 
 const ROLE_CONFIG = {
@@ -71,11 +68,11 @@ const ROLE_CONFIG = {
     profilePath: '/settings',
     tabs: [
       { to: '/dashboard', label: 'Home', icon: LayoutDashboard },
-      { to: '/admin/buses', label: 'Bus map', icon: MapPin },
-      { to: '/admin/students', label: 'Student pickup', icon: Users },
-      { to: '/admin/issues', label: 'Safety reports', icon: AlertTriangle }
+      { to: '/buses', label: 'Buses', icon: Bus },
+      { to: '/routes', label: 'Routes', icon: RouteIcon },
+      { to: '/roster', label: 'Students', icon: Users }
     ],
-    extraTabs: ADMIN_SECONDARY_TABS
+    extraTabs: ADMIN_MORE_TABS
   },
   admin: {
     themeKey: 'admin',
@@ -83,16 +80,15 @@ const ROLE_CONFIG = {
     profilePath: '/settings',
     tabs: [
       { to: '/dashboard', label: 'Home', icon: LayoutDashboard },
-      { to: '/admin/buses', label: 'Bus map', icon: MapPin },
-      { to: '/admin/students', label: 'Student pickup', icon: Users },
-      { to: '/admin/issues', label: 'Safety reports', icon: AlertTriangle }
+      { to: '/buses', label: 'Buses', icon: Bus },
+      { to: '/routes', label: 'Routes', icon: RouteIcon },
+      { to: '/roster', label: 'Students', icon: Users }
     ],
     extraTabs: [
-      ...ADMIN_SECONDARY_TABS.slice(0, 4),
-      ADMIN_SECONDARY_TABS[4],
-      { to: '/users', label: 'Users', icon: Shield },
-      ADMIN_SECONDARY_TABS[5],
-      ADMIN_SECONDARY_TABS[6]
+      ...ADMIN_MORE_TABS.slice(0, 2),
+      { to: '/users', label: 'Staff accounts', icon: Shield },
+      ADMIN_MORE_TABS[2],
+      ADMIN_MORE_TABS[3]
     ]
   }
 };
@@ -226,22 +222,27 @@ export function AppShell() {
 
       <main id="main-content" tabIndex={-1} className="app-main">
         {config.extraTabs ? (
-          <nav className="admin-subnav-bar" aria-label="Fleet management navigation">
-            <span className="admin-subnav-label">School bus service</span>
-            {config.extraTabs.map((tab) => {
-              const Icon = tab.icon;
-              return (
-                <NavLink
-                  key={tab.to}
-                  to={tab.to}
-                  className={({ isActive }) => `admin-subnav-pill ${isActive ? 'active' : ''}`}
-                >
-                  <Icon size={15} strokeWidth={1.75} aria-hidden="true" />
-                  <span>{tab.label}</span>
-                </NavLink>
-              );
-            })}
-          </nav>
+          <details className="admin-tools-menu" style={{ marginBottom: 14 }}>
+            <summary style={{ cursor: 'pointer', listStyle: 'none', display: 'inline-flex', alignItems: 'center', minHeight: 40, padding: '0 14px', border: 'var(--border-hairline)', borderRadius: 12, background: 'var(--bg-raised)', color: 'var(--text-primary)', fontWeight: 600 }}>
+              More school tools
+            </summary>
+            <nav aria-label="More school tools" className="admin-subnav-bar" style={{ marginTop: 8 }}>
+              {config.extraTabs.map((tab) => {
+                const Icon = tab.icon;
+                return (
+                  <NavLink
+                    key={tab.to}
+                    to={tab.to}
+                    className={({ isActive }) => `admin-subnav-pill ${isActive ? 'active' : ''}`}
+                    onClick={(event) => event.currentTarget.closest('details')?.removeAttribute('open')}
+                  >
+                    <Icon size={15} strokeWidth={1.75} aria-hidden="true" />
+                    <span>{tab.label}</span>
+                  </NavLink>
+                );
+              })}
+            </nav>
+          </details>
         ) : null}
 
         <Outlet />

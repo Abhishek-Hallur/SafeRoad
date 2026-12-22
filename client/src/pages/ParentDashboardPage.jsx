@@ -188,13 +188,6 @@ export function ParentDashboardPage() {
               icon={ShieldCheck}
               iconTone={boardingStatus === 'picked_up' ? 'green' : 'neutral'}
             />
-            <StatCard
-              label="Route"
-              value={active.route?.code || '—'}
-              hint={totalStops ? `${passedStops}/${totalStops} stops cleared` : 'Assigned corridor'}
-              icon={RouteIcon}
-              iconTone="neutral"
-            />
           </div>
 
           {/* Prominent Live Map + Dark Frosted Telemetry Card */}
@@ -337,6 +330,8 @@ export function ParentDashboardPage() {
             </Card>
           </div>
 
+          <details style={{ border: 'var(--border-hairline)', borderRadius: 14, background: 'var(--bg-raised)', padding: '12px 16px' }}>
+            <summary style={{ cursor: 'pointer', fontWeight: 600, color: 'var(--text-primary)' }}>More trip details</summary>
           {active.stopEtas?.length ? (
             <Card>
               <RouteProgressFigure
@@ -478,6 +473,7 @@ export function ParentDashboardPage() {
               </div>
             </Card>
           </div>
+          </details>
         </>
       )}
     </div>

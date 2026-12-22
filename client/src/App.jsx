@@ -100,7 +100,7 @@ const AccountApprovalsPage = lazy(() =>
   import('./pages/AccountApprovalPages.jsx').then((m) => ({ default: m.AccountApprovalsPage }))
 );
 
-function PublicOnly({ children, expectedRole }) {
+function PublicOnly({ children }) {
   const { isAuthenticated, user, isInitializing } = useAuth();
   if (isInitializing) {
     return (
@@ -109,20 +109,15 @@ function PublicOnly({ children, expectedRole }) {
       </div>
     );
   }
-  if (isAuthenticated) {
-    const matchesRole = !expectedRole || (expectedRole === 'admin'
-      ? ['admin', 'manager'].includes(user?.role)
-      : user?.role === expectedRole);
-    if (matchesRole) return <Navigate to={getHomeRouteForRole(user?.role, user?.approvalStatus)} replace />;
-  }
+  if (isAuthenticated) return <Navigate to={getHomeRouteForRole(user?.role, user?.approvalStatus)} replace />;
   return children;
 }
 
 function PortalLoginRoute() {
   const { portal } = useParams();
-  const expectedRole = ['parent', 'driver', 'admin'].includes(portal) ? portal : 'parent';
+  const selectedPortal = ['parent', 'driver', 'admin'].includes(portal) ? portal : 'parent';
   if (portal && !['parent', 'driver', 'admin'].includes(portal)) return <Navigate to="/login/parent" replace />;
-  return <PublicOnly expectedRole={expectedRole}><LoginPage portal={expectedRole} /></PublicOnly>;
+  return <PublicOnly><LoginPage portal={selectedPortal} /></PublicOnly>;
 }
 
 export default function App() {

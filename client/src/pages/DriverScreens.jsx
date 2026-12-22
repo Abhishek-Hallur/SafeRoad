@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, getApiErrorMessage, resolveAssetUrl } from '../api/client.js';
 import { Badge, StopEtaBadge } from '../components/Badge.jsx';
 import { Button } from '../components/Button.jsx';
-import { Card, StatCard } from '../components/Card.jsx';
+import { Card } from '../components/Card.jsx';
 import { ChangePasswordCard } from '../components/ChangePasswordCard.jsx';
 import { BusScanModal } from '../components/BusScanModal.jsx';
 import { DriverPasskeyCard } from '../components/DriverPasskeyCard.jsx';
@@ -349,20 +349,12 @@ export function DriverNavigationScreen() {
             />
           </Card>
 
-          <div className="grid-kpi" aria-label="Students on this trip">
-            <StatCard label="Total students" value={totalStudents} hint="On this trip list" />
-            <StatCard label="At pickup" value={checkedInCount} hint="Waiting at the stop" iconTone="amber" />
-            <StatCard label="On bus" value={onBusCount} hint="Boarded this bus" iconTone="green" />
-            <StatCard label="Absent" value={absentCount} hint="Marked absent" iconTone="neutral" />
-            <StatCard label="Remaining" value={remainingCount} hint="Still to check in" iconTone="neutral" />
-          </div>
-
           <Card>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
               <div>
                 <h2 style={{ margin: 0 }}>Students on this trip</h2>
                 <p style={{ margin: '4px 0 0', color: 'var(--text-secondary)', fontSize: 'var(--text-caption)' }}>
-                  Edit this trip list before it starts. School student records stay managed by the school.
+                  {totalStudents} students · {onBusCount} on bus · {checkedInCount} at pickup · {remainingCount} not checked in
                 </p>
               </div>
               {activeTrip?.status === 'scheduled' ? (

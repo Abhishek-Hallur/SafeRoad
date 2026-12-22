@@ -106,7 +106,7 @@ const PORTAL_LOGIN = {
 
 export function LoginPage({ portal = 'parent' }) {
   const portalInfo = PORTAL_LOGIN[portal] || PORTAL_LOGIN.parent;
-  const { login, loginWithGoogle, getAuthErrorMessage, user: signedInUser } = useAuth();
+  const { login, loginWithGoogle, getAuthErrorMessage } = useAuth();
   const navigate = useNavigate();
   const [serverError, setServerError] = useState('');
   const [showParentSignupLink, setShowParentSignupLink] = useState(false);
@@ -119,23 +119,11 @@ export function LoginPage({ portal = 'parent' }) {
     formState: { errors, isSubmitting }
   } = useForm({ resolver: zodResolver(loginSchema) });
 
-  function roleMismatchMessage(user) {
-    const matches = portal === 'admin' ? ['admin', 'manager'].includes(user?.role) : user?.role === portal;
-    if (matches) return '';
-    if (user?.role === 'student') return 'This account is for a student. Ask your parent or guardian to use the parent email saved with the school.';
-    const actual = user?.role === 'manager' ? 'school staff' : PORTAL_LOGIN[user?.role]?.name?.toLowerCase();
-    return actual
-      ? `This email belongs to a ${actual} account. Please use the ${actual} sign-in.`
-      : `This email is not a ${portalInfo.name.toLowerCase()} account. Ask the school if you need help.`;
-  }
-
   async function onSubmit(values) {
     setServerError('');
     setShowParentSignupLink(false);
     try {
       const user = await login(values);
-      const mismatch = roleMismatchMessage(user);
-      if (mismatch) { setServerError(mismatch); return; }
       navigate(getHomeRouteForRole(user.role, user.approvalStatus), { replace: true });
     } catch (err) {
       setServerError(getAuthErrorMessage(err));
@@ -148,8 +136,6 @@ export function LoginPage({ portal = 'parent' }) {
     setIsGoogleLoading(true);
     try {
       const user = await loginWithGoogle();
-      const mismatch = roleMismatchMessage(user);
-      if (mismatch) { setServerError(mismatch); return; }
       navigate(getHomeRouteForRole(user.role, user.approvalStatus), { replace: true });
     } catch (err) {
       if (err?.response?.status === 404 && portal === 'parent') {
@@ -168,11 +154,6 @@ export function LoginPage({ portal = 'parent' }) {
 
   return (
     <MinimalAuthShell title={portalInfo.title} subtitle={portalInfo.subtitle} audience={portal}>
-      {signedInUser && roleMismatchMessage(signedInUser) ? (
-        <div className="alert alert-warning" role="status" style={{ marginBottom: 14 }}>
-          You are signed in as a {PORTAL_LOGIN[signedInUser.role]?.name || 'different user'}. Open the right page: <Link className="inline-action-link" to={getHomeRouteForRole(signedInUser.role, signedInUser.approvalStatus)}>Go to my page</Link>.
-        </div>
-      ) : null}
       {serverError ? (
         <div style={{ marginBottom: 14 }}>
           <ErrorState title="Sign-in failed" message={serverError} />
