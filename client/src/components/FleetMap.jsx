@@ -151,6 +151,8 @@ export function FleetMap({
       layerGroupRef.current = null;
       busLayerGroupRef.current = null;
       busMarkersRef.current.clear();
+      lastFitKeyRef.current = '';
+      boundsRef.current = [];
     };
   }, []);
 
@@ -329,7 +331,7 @@ export function FleetMap({
 
     boundsRef.current = boundsPoints;
 
-    const busIdsKey = buses.map((b) => String(b._id)).join(',');
+    const busIdsKey = buses.filter(b => b.currentLocation?.lat != null && b.currentLocation?.lng != null).map((b) => String(b._id)).join(',');
     const routeKey = route?._id ? String(route._id) : `routes:${routes?.length || 0}`;
     const fitKey = `${routeKey}|${busIdsKey}`;
 
@@ -380,16 +382,16 @@ export function FleetMap({
   const hasLegend = showLegend && (buses.length > 0 || route?.stops?.length > 0 || studentLocations.length > 0);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, width: '100%', height }}>
-      <div style={{ position: 'relative', flex: 1, minHeight: 300 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, width: '100%', minHeight: height }}>
+      <div style={{ position: 'relative', flex: 1, minHeight: 300, height: hasLegend ? undefined : height }}>
         <div
           ref={containerRef}
           role="region"
           aria-label="Interactive school bus tracking map"
           style={{
             width: '100%',
-            height: '100%',
-            minHeight: 300
+            position: 'absolute', inset: 0,
+            height: '100%', minHeight: 300
           }}
         />
 
@@ -407,8 +409,8 @@ export function FleetMap({
         >
           <button
             type="button"
-            aria-label="Fit fleet in view"
-            title="Recenter fleet"
+            aria-label="Show the whole route"
+            title="Centre the map"
             onClick={() => handleFitBounds()}
             style={zoomBtnStyle}
           >

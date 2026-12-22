@@ -1,21 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { motion } from 'framer-motion';
-import {
-  AlertCircle,
-  Edit3,
-  GraduationCap,
-  MapPin,
-  Phone,
-  Plus,
-  Route as RouteIcon,
-  Search,
-  Trash2
-} from 'lucide-react';
+import { Check, Plus, Search, Trash2 } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { schoolOptions } from '../api/schoolOptions.js';
+import { getInitials } from '../components/ProfileAvatar.jsx';
 import { lazy, Suspense, useRef, useState } from 'react';
 import { api, extractApiFieldErrors, getApiErrorMessage } from '../api/client.js';
 import { Badge } from '../components/Badge.jsx';
 import { Button } from '../components/Button.jsx';
-import { Card, StatCard } from '../components/Card.jsx';
+import { Card } from '../components/Card.jsx';
 import { Input, Select } from '../components/FormFields.jsx';
 import { Modal } from '../components/Modal.jsx';
 import { Pagination } from '../components/Pagination.jsx';
@@ -23,6 +15,7 @@ import { EmptyState, ErrorState, LoadingState, SuccessBanner } from '../componen
 import { useAuth } from '../context/AuthContext.jsx';
 import { useDebounce } from '../hooks/useDebounce.js';
 
+const FleetMap = lazy(() => import('../components/FleetMap.jsx').then(module => ({ default: module.FleetMap })));
 const StudentLocationPicker = lazy(() => import('../components/StudentLocationPicker.jsx').then((module) => ({ default: module.StudentLocationPicker })));
 
 const EMPTY_FORM = {
@@ -40,16 +33,6 @@ const EMPTY_FORM = {
   emergencyContact: { name: '', phone: '', relation: '' }
 };
 
-function getInitials(name) {
-  if (!name) return '?';
-  return name
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() || '')
-    .join('');
-}
-
 function distanceMeters(a, b) {
   const rad = (degrees) => (degrees * Math.PI) / 180;
   const dLat = rad(b.lat - a.lat);
@@ -65,7 +48,10 @@ export function StudentsPage() {
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const [routeFilter, setRouteFilter] = useState('');
-  const [modalOpen, setModalOpen] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const [saved, setSaved] = useState(null);
+  const [editOpen, setEditOpen] = useState(false);
+  const modalOpen = params.has('add') || editOpen;
   const [transportSetupOpen, setTransportSetupOpen] = useState(false);
   const [parentLinkOpen, setParentLinkOpen] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -79,6 +65,7 @@ export function StudentsPage() {
   const debouncedSearch = useDebounce(search, 300);
 
   const studentsQuery = useQuery({
+    enabled: !modalOpen,
     queryKey: ['students', page, debouncedSearch, routeFilter],
     queryFn: async () => {
       const res = await api.get('/students', {
@@ -95,19 +82,20 @@ export function StudentsPage() {
 
   const parentsQuery = useQuery({
     queryKey: ['users', 'parents-select'],
-    queryFn: async () => (await api.get('/users', { params: { role: 'parent', approvalStatus: 'approved', limit: 50 } })).data.data,
-    enabled: modalOpen && parentLinkOpen
+    queryFn: ({ signal }) => schoolOptions('/users', { role: 'parent', approvalStatus: 'approved' }, signal),
+    enabled: modalOpen && parentLinkOpen && !transportSetupOpen
   });
 
   const routesQuery = useQuery({
-    queryKey: ['routes', 'students-select'],
-    queryFn: async () => (await api.get('/routes', { params: { limit: 50 } })).data.data
+    queryKey: ['routes', 'school-options'],
+    queryFn: ({ signal }) => schoolOptions('/routes', {}, signal),
+    enabled: !modalOpen || transportSetupOpen
   });
 
   const busesQuery = useQuery({
-    queryKey: ['buses', 'student-suggestion'],
-    queryFn: async () => (await api.get('/buses', { params: { limit: 50 } })).data.data,
-    enabled: modalOpen && transportSetupOpen && Boolean(form.pickupLocation)
+    queryKey: ['buses', 'school-options'],
+    queryFn: ({ signal }) => schoolOptions('/buses', {}, signal),
+    enabled: transportSetupOpen
   });
 
   const saveMutation = useMutation({
@@ -117,9 +105,10 @@ export function StudentsPage() {
       setFieldErrors({});
       queryClient.invalidateQueries({ queryKey: ['students'] });
       queryClient.invalidateQueries({ queryKey: ['admin', 'alerts'] });
-      setModalOpen(false);
-      const savedStudent = response?.data?.data;
-      setBanner(editing ? 'Student updated.' : `Student enrolled. Student ID: ${savedStudent?.studentCode || 'see the roster'}`);
+      queryClient.invalidateQueries({ queryKey: ['account-approvals'] });
+      setSaved(editing ? null : response.data.data);
+      setBanner(transportSetupOpen ? 'Transport details saved.' : editing ? 'Student updated.' : '');
+      closeForm();
     },
     onError: (err) => {
       setFieldErrors(extractApiFieldErrors(err));
@@ -145,17 +134,30 @@ export function StudentsPage() {
   const selectedRoute = (routesQuery.data || []).find((r) => r._id === form.routeId);
   const availableStops = [...(selectedRoute?.stops || [])].sort((a, b) => a.order - b.order);
 
+  function closeForm() {
+    setEditing(null);
+    setForm(EMPTY_FORM);
+    setTransportSetupOpen(false);
+    setParentLinkOpen(false);
+    setEditOpen(false);
+    setParams({}, { replace: true });
+  }
+
   function openCreate() {
+    setSaved(null);
+    setBanner('');
     setEditing(null);
     setFormError('');
     setFieldErrors({});
     setForm(EMPTY_FORM);
     setTransportSetupOpen(false);
     setParentLinkOpen(false);
-    setModalOpen(true);
+    setParams({ add: '1' });
   }
 
-  function openEdit(student) {
+  function openEdit(student, transport = false) {
+    setSaved(null);
+    setBanner('');
     setEditing(student);
     setFormError('');
     setFieldErrors({});
@@ -173,16 +175,15 @@ export function StudentsPage() {
       dropoffLocation: student.dropoffLocation || null,
       emergencyContact: student.emergencyContact || { name: '', phone: '', relation: '' }
     });
-    setTransportSetupOpen(Boolean(student.routeId || student.pickupLocation || student.dropoffLocation));
-    setParentLinkOpen(Boolean(student.parentId));
-    setModalOpen(true);
+    setTransportSetupOpen(transport);
+    setParentLinkOpen(false);
+    setEditOpen(true);
   }
 
   const students = studentsQuery.data?.data || [];
-  const totalStudents = studentsQuery.data?.meta?.total ?? students.length;
-  const assignedCount = students.filter((s) => Boolean(s.routeId)).length;
-  const unassignedCount = students.length - assignedCount;
-  const activeRouteCount = (routesQuery.data || []).length;
+  const routeBuses = (busesQuery.data || []).filter(bus =>
+    form.routeId && (bus.assignedRouteId?._id || bus.assignedRouteId) === form.routeId
+  );
   const nearestRoute = form.pickupLocation && routesQuery.data?.length
     ? routesQuery.data
         .filter((route) => route.isActive !== false && route.stops?.length)
@@ -196,60 +197,198 @@ export function StudentsPage() {
     ? (busesQuery.data || []).find((bus) => String(bus.assignedRouteId?._id || bus.assignedRouteId) === String(nearestRoute.route._id))
     : null;
 
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-      <div className="page-header" style={{ marginBottom: 0 }}>
-        <div>
-          <p className="page-eyebrow">
-            <span className="status-dot status-dot-green" aria-hidden="true" />
-            Student Roster
-          </p>
-          <h1 className="page-title">Student Management</h1>
-          <p className="page-subtitle">
-            Link students to parent accounts, bus routes, and pickup stops.
-          </p>
+  function submit(event) {
+    event.preventDefault();
+    setFormError('');
+    setFieldErrors({});
+    if (transportSetupOpen) {
+      const { routeId, pickupStopId, dropoffStopId, pickupLocation, dropoffLocation } = form;
+      saveMutation.mutate({ routeId, pickupStopId, dropoffStopId, pickupLocation, dropoffLocation });
+      return;
+    }
+    const { fullName, grade, guardianMobile, studentEmail, parentId } = form;
+    const contact = form.emergencyContact;
+    const emergencyContact = [contact.phone, contact.name, contact.relation].some(value => value?.trim()) ? contact : undefined;
+    saveMutation.mutate({ fullName, grade, guardianMobile, studentEmail, parentId, emergencyContact });
+  }
+
+  if (modalOpen) return <div className="page-stack">
+    <h1 className="page-title">{transportSetupOpen ? 'Assign a bus' : editing ? 'Edit student' : 'Add student'}</h1>
+    {transportSetupOpen && <strong>{editing.fullName} · Class {editing.grade}</strong>}
+    <form className="school-panel student-form" onSubmit={submit}>
+      <div className="school-fields">
+        {formError && <ErrorState summaryRef={errorSummaryRef} title="Check student details" message={formError} />}
+        {transportSetupOpen ? <>
+          {routesQuery.isLoading && <LoadingState rows={1} />}
+          {routesQuery.isError && <ErrorState message="Could not load routes." onRetry={() => routesQuery.refetch()} />}
+              <Select
+                label="Route"
+                value={form.routeId}
+                onChange={(e) =>
+                  setForm({ ...form, routeId: e.target.value, pickupStopId: '', dropoffStopId: '' })
+                }
+              >
+                <option value="">No route assigned</option>
+                {(routesQuery.data || []).map((r) => (
+                  <option key={r._id} value={r._id}>
+                    {r.code} — {r.name}
+                  </option>
+                ))}
+              </Select>
+
+          {availableStops.length > 0 ? (
+            <div className="grid-2">
+              <Select
+                label="Pickup stop"
+                value={form.pickupStopId}
+                onChange={(e) => setForm({ ...form, pickupStopId: e.target.value })}
+              >
+                <option value="">Choose pickup stop</option>
+                {availableStops.map((s) => (
+                  <option key={s._id} value={s._id}>
+                    #{s.order} {s.name}
+                  </option>
+                ))}
+              </Select>
+              <Select
+                label="Drop-off stop"
+                value={form.dropoffStopId}
+                onChange={(e) => setForm({ ...form, dropoffStopId: e.target.value })}
+              >
+                <option value="">Choose drop-off stop</option>
+                {availableStops.map((s) => (
+                  <option key={s._id} value={s._id}>
+                    #{s.order} {s.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+              ) : null}
+
+          {nearestRoute ? (
+            <div role="status" className="alert alert-info" style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+              <span>
+                Nearby route <strong>{nearestRoute.route.code} · {nearestRoute.route.name}</strong>
+                {' '}({nearestRoute.distance < 1000 ? `${Math.round(nearestRoute.distance)} m` : `${(nearestRoute.distance / 1000).toFixed(1)} km`} from a stop)
+                {suggestedBus ? ` · Bus ${suggestedBus.busNumber}` : ''}
+              </span>
+              {String(form.routeId) !== String(nearestRoute.route._id) ? (
+                <Button type="button" size="sm" variant="secondary" onClick={() => setForm({ ...form, routeId: nearestRoute.route._id, pickupStopId: '', dropoffStopId: '' })}>Use suggestion</Button>
+              ) : <Badge tone="green">Selected</Badge>}
+            </div>
+              ) : null}
+
+
+          {form.routeId && <div className="route-drivers">
+            <strong>Bus and driver</strong>
+            {busesQuery.isLoading ? <LoadingState rows={1} /> : busesQuery.isError ?
+              <ErrorState message="Unable to check buses" onRetry={() => busesQuery.refetch()} /> :
+              routeBuses.length ? routeBuses.map(bus => <p key={bus._id}>Bus {bus.busNumber} · {bus.driverId?.name || 'No driver yet'}</p>) :
+              <p>No bus on this route yet. <Link className="inline-action-link" to="/buses">Manage buses</Link></p>}
+          </div>}
+          <details>
+            <summary>Custom pickup or drop-off point</summary>
+          {transportSetupOpen ? <Suspense fallback={<LoadingState rows={2} label="Loading map tools" />}><div className="grid-2" style={{ alignItems: 'start' }}>
+            <StudentLocationPicker
+              label="Pickup location"
+              value={form.pickupLocation}
+              onChange={(pickupLocation) => setForm((current) => ({ ...current, pickupLocation }))}
+            />
+            <StudentLocationPicker
+              label="Drop-off location"
+              value={form.dropoffLocation}
+              onChange={(dropoffLocation) => setForm((current) => ({ ...current, dropoffLocation }))}
+            />
+          </div></Suspense> : null}
+
+
+          </details>
+        </> : <>
+          <Input label="Student name" required minLength={2} maxLength={100} value={form.fullName}
+            error={fieldErrors.fullName} onChange={e => setForm({ ...form, fullName: e.target.value })} />
+          <Input label="Class" maxLength={20} required={!editing} value={form.grade}
+            error={fieldErrors.grade} onChange={e => setForm({ ...form, grade: e.target.value })} />
+          <Input label="Parent’s mobile number" type="tel" placeholder="10-digit mobile number" required
+            error={fieldErrors.guardianMobile} value={form.guardianMobile} onChange={e => setForm({ ...form, guardianMobile: e.target.value })} />
+          <span className="school-note"><Check size={19} />{editing ? 'Student ID ' + editing.studentCode : 'Student ID will be created automatically'}</span>
+          <details open={Boolean(fieldErrors.studentEmail || fieldErrors.parentId || Object.keys(fieldErrors).some(k => k.startsWith('emergencyContact')))}>
+            <summary>More details (optional)</summary>
+            <Input label="Student email" type="email" error={fieldErrors.studentEmail} value={form.studentEmail}
+              onChange={e => setForm({ ...form, studentEmail: e.target.value })} />
+            {parentLinkOpen && parentsQuery.isError && <ErrorState message="Could not load parents." onRetry={() => parentsQuery.refetch()} />}
+          <details open={parentLinkOpen} onToggle={(event) => setParentLinkOpen(event.currentTarget.open)} className="form-section form-section--collapsible">
+            <summary><span><strong>Parent account</strong></span></summary>
+            <div style={{ paddingTop: 16 }}>
+              <Select
+                label="Parent account"
+                error={fieldErrors.parentId}
+                value={form.parentId}
+                onChange={(e) => setForm({ ...form, parentId: e.target.value })}
+              >
+                <option value="">No parent linked yet</option>
+                {(parentsQuery.data || []).map((p) => (
+                  <option key={p._id} value={p._id}>
+                    {p.name} ({p.email})
+                  </option>
+                ))}
+              </Select>
+              {parentsQuery.isLoading ? <LoadingState rows={1} label="Loading parent accounts" /> : null}
+            </div>
+          </details>
+
+          <details className="form-section form-section--collapsible">
+            <summary><span><strong>Emergency contact (optional)</strong><small>Add a separate contact if needed</small></span></summary>
+            <p style={{ margin: '12px 0 0', color: 'var(--text-muted)', fontSize: 'var(--text-caption)' }}>Leave all fields blank to skip this section. If you add an emergency contact, complete all three fields.</p>
+            <div className="grid-2" style={{ paddingTop: 16 }}>
+              <Input
+                label="Emergency contact name"
+                value={form.emergencyContact.name}
+                onChange={(e) => setForm({ ...form, emergencyContact: { ...form.emergencyContact, name: e.target.value } })}
+              />
+              <Input
+                label="Emergency contact mobile"
+                type="tel"
+                inputMode="tel"
+                placeholder="98765 43210"
+                error={fieldErrors['emergencyContact.phone']}
+                value={form.emergencyContact.phone}
+                onChange={(e) => setForm({ ...form, emergencyContact: { ...form.emergencyContact, phone: e.target.value } })}
+              />
+              <Input
+                label="Relationship"
+                value={form.emergencyContact.relation}
+                onChange={(e) => setForm({ ...form, emergencyContact: { ...form.emergencyContact, relation: e.target.value } })}
+              />
+            </div>
+          </details>
+
+          </details>
+        </>}
+        <div className="school-buttons">
+          <Button type="submit" size="lg" disabled={transportSetupOpen && (routesQuery.isLoading || routesQuery.isError)}
+            loading={saveMutation.isPending}>{transportSetupOpen ? 'Save assignment' : 'Save student'}</Button>
+          <Button variant="ghost" disabled={saveMutation.isPending} onClick={closeForm}>Cancel</Button>
         </div>
-        <Button onClick={openCreate}>
-          <Plus size={17} />
-          <span>Add Student</span>
-        </Button>
       </div>
+      {transportSetupOpen ? <div className="school-preview">
+        {selectedRoute ? <Suspense fallback={<LoadingState rows={3} />}>
+          <FleetMap key={selectedRoute._id} route={selectedRoute} highlightStopIds={[form.pickupStopId, form.dropoffStopId]} height={380} showLegend={false} />
+        </Suspense> : <><span className="school-art art-map" />{routesQuery.data?.length === 0 ? <Link className="btn btn-secondary" to="/routes">Create a route</Link> : 'Choose a route to see its stops.'}</>}
+      </div> : <div className="school-preview bag"><span className="school-art art-bag" />You can add bus details later.</div>}
+    </form>
+  </div>;
 
-      <div className="grid-kpi">
-        <StatCard
-          label="Enrolled Students"
-          value={totalStudents}
-          hint="Total roster count"
-          icon={GraduationCap}
-          iconTone="green"
-        />
-        <StatCard
-          label="Route Assigned"
-          value={assignedCount}
-          hint={students.length > 0 ? `${Math.round((assignedCount / students.length) * 100)}% linked in view` : 'Assigned in view'}
-          dotTone={assignedCount > 0 ? 'green' : 'muted'}
-          icon={RouteIcon}
-          iconTone="green"
-        />
-        <StatCard
-          label="Unassigned"
-          value={unassignedCount}
-          hint={unassignedCount > 0 ? 'Needs route link' : 'All linked in view'}
-          hintTone={unassignedCount > 0 ? 'amber' : undefined}
-          dotTone={unassignedCount > 0 ? 'amber' : undefined}
-          tone={unassignedCount > 0 ? 'amber' : 'default'}
-          icon={AlertCircle}
-          iconTone={unassignedCount > 0 ? 'amber' : 'neutral'}
-        />
-        <StatCard
-          label="Active Corridors"
-          value={activeRouteCount}
-          hint="Available bus routes"
-          icon={MapPin}
-          iconTone="coral"
-        />
+  return (
+    <div className="page-stack">
+      <div className="page-header">
+        <h1 className="page-title">Students</h1>
+        <Button onClick={openCreate}><Plus size={18} /> Add student</Button>
       </div>
-
+      {saved && <div className="school-line school-panel" role="status">
+        <strong>{saved.fullName} saved · ID {saved.studentCode}</strong>
+        <Button onClick={() => openEdit(saved, true)}>Assign a bus</Button>
+        <Button variant="ghost" onClick={() => setSaved(null)}>Later</Button>
+      </div>}
       <SuccessBanner message={banner} onDismiss={() => setBanner('')} />
       {actionError ? <ErrorState title="Roster action failed" message={actionError} /> : null}
 
@@ -287,352 +426,25 @@ export function StudentsPage() {
         </div>
       </Card>
 
-      {studentsQuery.isLoading ? (
-        <LoadingState rows={4} />
-      ) : studentsQuery.isError ? (
-        <ErrorState message={getApiErrorMessage(studentsQuery.error)} onRetry={() => studentsQuery.refetch()} />
-      ) : students.length === 0 ? (
-        <EmptyState
-          title="No students enrolled yet"
-          description="Enroll a student to link them with a parent account, route, and pickup/drop-off stops."
-          action={
-            <Button onClick={openCreate}>
-              <Plus size={16} /> Enroll Student
-            </Button>
-          }
-        />
-      ) : (
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-        >
-          <Card style={{ padding: 0, overflow: 'hidden' }}>
-            <div className="table-wrap">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Student</th>
-                    <th>Grade</th>
-                    <th>Parent / Guardian</th>
-                    <th>Assigned Route</th>
-                    <th>Emergency Contact</th>
-                    <th style={{ textAlign: 'right' }}>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {students.map((st) => (
-                    <tr key={st._id}>
-                      <td>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
-                          <span
-                            aria-hidden="true"
-                            style={{
-                              width: 36,
-                              height: 36,
-                              borderRadius: 11,
-                              backgroundColor: st.routeId ? 'var(--emerald-surface)' : 'var(--amber-surface)',
-                              border: st.routeId ? '1px solid var(--emerald-border)' : '1px solid var(--amber-border)',
-                              color: st.routeId ? 'var(--emerald-ink)' : 'var(--amber-ink)',
-                              fontWeight: 500,
-                              fontSize: '0.78rem',
-                              display: 'grid',
-                              placeItems: 'center',
-                              flexShrink: 0
-                            }}
-                          >
-                            {getInitials(st.fullName)}
-                          </span>
-                          <div>
-                            <div style={{ fontWeight: 500, color: 'var(--text-primary)' }}>{st.fullName}</div>
-                            <span className="badge badge-soft" style={{ marginTop: 2, fontSize: '0.68rem', padding: '1px 7px' }}>
-                              {st.studentCode}
-                            </span>
-                            {st.studentEmail ? (
-                              <div style={{ marginTop: 3, fontSize: '0.76rem', color: 'var(--text-muted)' }}>{st.studentEmail}</div>
-                            ) : null}
-                          </div>
-                        </div>
-                      </td>
-                      <td>
-                        <Badge tone="tint">{st.grade}</Badge>
-                      </td>
-                      <td>
-                        <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
-                          {st.parentId?.name || '—'}
-                        </div>
-                        {st.parentId?.email ? (
-                          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                            {st.parentId.email}
-                          </div>
-                        ) : null}
-                      </td>
-                      <td>
-                        {st.routeId ? (
-                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                            <span className="badge badge-green">{st.routeId.code}</span>
-                            <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-                              {st.routeId.name}
-                            </span>
-                          </div>
-                        ) : (
-                          <Badge tone="amber">Unassigned</Badge>
-                        )}
-                      </td>
-                      <td>
-                        <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
-                          {st.emergencyContact?.name || '—'}
-                        </div>
-                        <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 5, marginTop: 2 }}>
-                          <Phone size={11} style={{ color: 'var(--primary)' }} />
-                          <span className="mono">{st.emergencyContact?.phone}</span>
-                          {st.emergencyContact?.relation ? (
-                            <span style={{ color: 'var(--text-muted)' }}>({st.emergencyContact.relation})</span>
-                          ) : null}
-                        </div>
-                      </td>
-                      <td>
-                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-                          <Button variant="ghost" size="sm" onClick={() => openEdit(st)}>
-                            <Edit3 size={14} /> Edit
-                          </Button>
-                          {user?.role === 'admin' ? (
-                            <Button
-                              variant="danger"
-                              size="sm"
-                              aria-label={`Remove student ${st.fullName}`}
-                              onClick={() => setDeleteTarget(st)}
-                            >
-                              <Trash2 size={14} />
-                            </Button>
-                          ) : null}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+      {studentsQuery.isLoading ? <LoadingState rows={3} /> : studentsQuery.isError ?
+        <ErrorState message={getApiErrorMessage(studentsQuery.error)} onRetry={() => studentsQuery.refetch()} /> :
+        !students.length ? <EmptyState title={search || routeFilter ? 'No matching students' : 'No students yet'}
+          description={search || routeFilter ? 'Try another name or route.' : 'Choose Add student to get started.'} /> :
+        <>
+          {students.map(st => <div className="school-panel record" key={st._id}>
+            <span className="school-avatar">{getInitials(st.fullName)}</span>
+            <div className="record-main"><strong>{st.fullName}</strong>
+              <small>{st.grade && 'Class ' + st.grade + ' · '}{st.studentCode}</small>
             </div>
-          </Card>
+            <div>{st.parentId?.name || 'Parent'}<small>{st.guardianMobile || st.parentId?.phone || 'No mobile saved'}</small></div>
+            <div className="school-buttons">
+              <Button variant="secondary" onClick={() => openEdit(st, true)}>{st.routeId?.name || 'Assign a bus'}</Button>
+              <Button onClick={() => openEdit(st)}>Edit</Button>
+              {user.role === 'admin' && <Button variant="ghost" aria-label={'Remove ' + st.fullName} onClick={() => setDeleteTarget(st)}><Trash2 size={17} /></Button>}
+            </div>
+          </div>)}
           <Pagination meta={studentsQuery.data.meta} onPageChange={setPage} />
-        </motion.div>
-      )}
-
-      <Modal
-        isOpen={modalOpen}
-        title={editing ? `Edit ${editing.fullName}` : 'Enroll Student'}
-        subtitle="Add the student and guardian details first. Set up transport when you are ready."
-        onClose={() => setModalOpen(false)}
-      >
-        {formError ? <ErrorState summaryRef={errorSummaryRef} title="Check student details" message={formError} /> : null}
-        {(parentLinkOpen && parentsQuery.isError) || routesQuery.isError ? (
-          <ErrorState
-            title={routesQuery.isError ? 'Route options could not be loaded' : 'Parent accounts could not be loaded'}
-            message={getApiErrorMessage(routesQuery.error || parentsQuery.error)}
-            onRetry={() => {
-              if (routesQuery.isError) routesQuery.refetch();
-              if (parentLinkOpen && parentsQuery.isError) parentsQuery.refetch();
-            }}
-          />
-        ) : null}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            setFormError('');
-            setFieldErrors({});
-            const emergencyFields = Object.fromEntries(
-              Object.entries(form.emergencyContact).map(([key, value]) => [key, value.trim()])
-            );
-            const hasEmergencyDetails = Object.values(emergencyFields).some(Boolean);
-            saveMutation.mutate({
-              ...form,
-              studentCode: editing ? form.studentCode : undefined,
-              grade: form.grade.trim(),
-              emergencyContact: hasEmergencyDetails ? emergencyFields : undefined
-            });
-          }}
-          style={{ display: 'flex', flexDirection: 'column', gap: 16, marginTop: formError ? 16 : 0 }}
-        >
-          <div className="form-section">
-            <h3 className="form-section__title">Student and guardian</h3>
-            <p className="form-section__description">Use the student ID and guardian mobile number the family will use when requesting access.</p>
-            <Input
-              label="Student full name"
-              required
-              error={fieldErrors.fullName}
-              value={form.fullName}
-              onChange={(e) => setForm({ ...form, fullName: e.target.value })}
-            />
-            <div role="status" className="alert alert-info">
-              {editing
-                ? <>Student ID: <strong>{editing.studentCode}</strong></>
-                : 'SafeRoad will create a unique 10-character Student ID when you save. Share it with the family.'}
-            </div>
-            <Input
-              label="Guardian mobile number"
-              required
-              type="tel"
-              inputMode="tel"
-              placeholder="98765 43210"
-              error={fieldErrors.guardianMobile}
-              value={form.guardianMobile}
-              onChange={(e) => setForm({ ...form, guardianMobile: e.target.value })}
-            />
-            <p style={{ margin: '-8px 0 0', color: 'var(--text-muted)', fontSize: 'var(--text-caption)' }}>The parent should use this same mobile number when requesting access.</p>
-            <Input
-              label="Student email (optional)"
-              type="email"
-              placeholder="student@example.com"
-              error={fieldErrors.studentEmail}
-              value={form.studentEmail}
-              onChange={(e) => setForm({ ...form, studentEmail: e.target.value.trim().toLowerCase() })}
-            />
-            <p style={{ margin: '-8px 0 0', color: 'var(--text-muted)', fontSize: 'var(--text-caption)' }}>Optional. The parent signs in with their own Google account.</p>
-          </div>
-          <div className="form-section">
-            <h3 className="form-section__title">School and safety details</h3>
-            <Input
-              label="Grade"
-              error={fieldErrors.grade}
-              value={form.grade}
-              onChange={(e) => setForm({ ...form, grade: e.target.value })}
-            />
-          </div>
-          <details open={parentLinkOpen} onToggle={(event) => setParentLinkOpen(event.currentTarget.open)} className="form-section form-section--collapsible">
-            <summary><span><strong>Link a parent account (optional)</strong><small>Use this only if the parent already has an account</small></span></summary>
-            <div style={{ paddingTop: 16 }}>
-              <Select
-                label="Parent account"
-                error={fieldErrors.parentId}
-                value={form.parentId}
-                onChange={(e) => setForm({ ...form, parentId: e.target.value })}
-              >
-                <option value="">No parent linked yet</option>
-                {(parentsQuery.data || []).map((p) => (
-                  <option key={p._id} value={p._id}>
-                    {p.name} ({p.email})
-                  </option>
-                ))}
-              </Select>
-              {parentsQuery.isLoading ? <LoadingState rows={1} label="Loading parent accounts" /> : null}
-            </div>
-          </details>
-          {!editing ? (
-            <p style={{ margin: '-10px 0 0', color: 'var(--text-muted)', fontSize: 'var(--text-caption)' }}>
-              Parents can request access with Google using this student ID and the mobile number saved by the school.
-            </p>
-          ) : null}
-          <details className="form-section form-section--collapsible">
-            <summary><span><strong>Emergency contact (optional)</strong><small>Add a separate contact if needed</small></span></summary>
-            <p style={{ margin: '12px 0 0', color: 'var(--text-muted)', fontSize: 'var(--text-caption)' }}>Leave all fields blank to skip this section. If you add an emergency contact, complete all three fields.</p>
-            <div className="grid-2" style={{ paddingTop: 16 }}>
-              <Input
-                label="Emergency contact name"
-                value={form.emergencyContact.name}
-                onChange={(e) => setForm({ ...form, emergencyContact: { ...form.emergencyContact, name: e.target.value } })}
-              />
-              <Input
-                label="Emergency contact mobile"
-                type="tel"
-                inputMode="tel"
-                placeholder="98765 43210"
-                error={fieldErrors['emergencyContact.phone']}
-                value={form.emergencyContact.phone}
-                onChange={(e) => setForm({ ...form, emergencyContact: { ...form.emergencyContact, phone: e.target.value } })}
-              />
-              <Input
-                label="Relationship"
-                value={form.emergencyContact.relation}
-                onChange={(e) => setForm({ ...form, emergencyContact: { ...form.emergencyContact, relation: e.target.value } })}
-              />
-            </div>
-          </details>
-          <details open={transportSetupOpen} onToggle={(event) => setTransportSetupOpen(event.currentTarget.open)} className="form-section form-section--collapsible">
-            <summary><span><strong>Transport setup</strong><small>Route, stops, and custom pickup or drop-off points</small></span></summary>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 16, paddingTop: 16 }}>
-              <Select
-                label="Assigned route"
-                value={form.routeId}
-                onChange={(e) =>
-                  setForm({ ...form, routeId: e.target.value, pickupStopId: '', dropoffStopId: '' })
-                }
-              >
-                <option value="">No route assigned</option>
-                {(routesQuery.data || []).map((r) => (
-                  <option key={r._id} value={r._id}>
-                    {r.code} — {r.name}
-                  </option>
-                ))}
-              </Select>
-
-          {availableStops.length > 0 ? (
-            <div className="grid-2">
-              <Select
-                label="Pickup Stop"
-                value={form.pickupStopId}
-                onChange={(e) => setForm({ ...form, pickupStopId: e.target.value })}
-              >
-                <option value="">Select stop...</option>
-                {availableStops.map((s) => (
-                  <option key={s._id} value={s._id}>
-                    #{s.order} {s.name}
-                  </option>
-                ))}
-              </Select>
-              <Select
-                label="Drop-off Stop"
-                value={form.dropoffStopId}
-                onChange={(e) => setForm({ ...form, dropoffStopId: e.target.value })}
-              >
-                <option value="">Select stop...</option>
-                {availableStops.map((s) => (
-                  <option key={s._id} value={s._id}>
-                    #{s.order} {s.name}
-                  </option>
-                ))}
-              </Select>
-            </div>
-              ) : null}
-
-          {nearestRoute ? (
-            <div role="status" className="alert alert-info" style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-              <span>
-                Nearest route suggestion: <strong>{nearestRoute.route.code} · {nearestRoute.route.name}</strong>
-                {' '}({nearestRoute.distance < 1000 ? `${Math.round(nearestRoute.distance)} m` : `${(nearestRoute.distance / 1000).toFixed(1)} km`} from a stop)
-                {suggestedBus ? ` · Bus ${suggestedBus.busNumber}` : ''}
-              </span>
-              {String(form.routeId) !== String(nearestRoute.route._id) ? (
-                <Button type="button" size="sm" variant="secondary" onClick={() => setForm({ ...form, routeId: nearestRoute.route._id, pickupStopId: '', dropoffStopId: '' })}>Use suggestion</Button>
-              ) : <Badge tone="green">Selected</Badge>}
-            </div>
-              ) : null}
-
-          {transportSetupOpen ? <Suspense fallback={<LoadingState rows={2} label="Loading map tools" />}><div className="grid-2" style={{ alignItems: 'start' }}>
-            <StudentLocationPicker
-              label="Pickup location"
-              value={form.pickupLocation}
-              onChange={(pickupLocation) => setForm((current) => ({ ...current, pickupLocation }))}
-            />
-            <StudentLocationPicker
-              label="Drop-off location"
-              value={form.dropoffLocation}
-              onChange={(dropoffLocation) => setForm((current) => ({ ...current, dropoffLocation }))}
-            />
-          </div></Suspense> : null}
-
-          </div>
-          </details>
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12 }}>
-            <Button type="button" variant="ghost" onClick={() => setModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" loading={saveMutation.isPending}>
-              {editing ? 'Save Changes' : 'Enroll Student'}
-            </Button>
-          </div>
-        </form>
-      </Modal>
-
+        </>}
       <Modal
         isOpen={Boolean(deleteTarget)}
         title={`Remove ${deleteTarget?.fullName || 'student'}?`}

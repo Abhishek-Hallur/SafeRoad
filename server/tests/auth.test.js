@@ -2,6 +2,7 @@ import jwt from 'jsonwebtoken';
 import request from 'supertest';
 import { describe, expect, it, vi } from 'vitest';
 import { firebaseTestToken, googleFirebaseTestToken, loginWithFirebase } from './firebase-auth-helpers.js';
+vi.mock('firebase-admin/storage', () => ({ getStorage: vi.fn() }));
 vi.mock('../src/middleware/firebaseIdentity.js', () => ({
   requireFirebaseIdentity(req, _res, next) {
     const [, provider, encodedEmail] = (req.headers.authorization || '').slice('Bearer '.length).split(':');
@@ -435,7 +436,23 @@ describe('Health & Auth API', () => {
     expect(overview.body.data.children.map(c => c.student.studentCode)).toEqual(['STU-9999']);
   });
 
-  it('uploads and removes a profile avatar image', async () => {
+  it('uploads and removes a profile avatar image', async ({ onTestFinished }) => {
+    const previousBucket = env.FIREBASE_STORAGE_BUCKET;
+    env.FIREBASE_STORAGE_BUCKET = 'saferoad.test';
+    const storage = await import('firebase-admin/storage');
+    const admin = await import('../src/services/firebase-admin.js');
+    const save = vi.fn().mockResolvedValue(undefined);
+    const remove = vi.fn().mockResolvedValue(undefined);
+    const file = vi.fn(() => ({ save, delete: remove }));
+    const mockApp = vi.spyOn(admin, 'getFirebaseAdminApp').mockReturnValue({});
+    const mockStorage = storage.getStorage.mockReturnValue({
+      bucket: name => ({ name, file })
+    });
+    onTestFinished(() => {
+      env.FIREBASE_STORAGE_BUCKET = previousBucket;
+      mockStorage.mockReset();
+      mockApp.mockRestore();
+    });
     await runSeed({ silent: true });
     const loginRes = await loginWithFirebase(request, app, 'claire.parent@saferoad.edu');
     const token = loginRes.body.data.accessToken;
@@ -452,7 +469,10 @@ describe('Health & Auth API', () => {
       .attach('avatar', pngBuffer, { filename: 'avatar.png', contentType: 'image/png' });
 
     expect(uploadRes.status).toBe(200);
-    expect(uploadRes.body.data.user.avatarUrl).toMatch(/^\/uploads\/.+\.png$/);
+    const url = new URL(uploadRes.body.data.user.avatarUrl);
+    expect(url.hostname).toBe('firebasestorage.googleapis.com');
+    expect(decodeURIComponent(url.pathname)).toMatch(/^\/v0\/b\/saferoad[.]test\/o\/avatars\/.+[.]png$/);
+    expect(save).toHaveBeenCalledWith(pngBuffer, expect.objectContaining({ resumable: false }));
 
     const badTypeRes = await request(app)
       .post('/api/v1/auth/me/avatar')
@@ -468,5 +488,6 @@ describe('Health & Auth API', () => {
 
     expect(delRes.status).toBe(200);
     expect(delRes.body.data.user.avatarUrl).toBe('');
+    expect(remove).toHaveBeenCalledWith({ ignoreNotFound: true });
   });
 });

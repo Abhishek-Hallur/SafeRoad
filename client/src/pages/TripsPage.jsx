@@ -1,3 +1,4 @@
+import { schoolOptions } from '../api/schoolOptions.js';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import {
@@ -63,15 +64,15 @@ export function TripsPage() {
   });
 
   const busesQuery = useQuery({
-    queryKey: ['buses', 'all-for-trip'],
+    queryKey: ['buses', 'school-options'],
     enabled: modalOpen,
-    queryFn: async () => (await api.get('/buses', { params: { limit: 50 } })).data.data
+    queryFn: ({ signal }) => schoolOptions('/buses', {}, signal)
   });
 
   const routesQuery = useQuery({
-    queryKey: ['routes', 'all-for-trip'],
+    queryKey: ['routes', 'school-options'],
     enabled: modalOpen,
-    queryFn: async () => (await api.get('/routes', { params: { limit: 50 } })).data.data
+    queryFn: ({ signal }) => schoolOptions('/routes', {}, signal)
   });
 
   const createMutation = useMutation({
@@ -79,29 +80,18 @@ export function TripsPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['trips'] });
       setModalOpen(false);
-      setBanner('Trip scheduled and student manifest initialized.');
+      setBanner('Trip scheduled. The student list is ready.');
     },
     onError: (err) => setFormError(getApiErrorMessage(err))
   });
 
   const trips = tripsQuery.data?.data || [];
   const totalTrips = tripsQuery.data?.meta?.total ?? trips.length;
-  const activeCount = trips.filter((t) => t.status === 'in_progress').length;
-  const delayedCount = trips.filter((t) => t.status === 'delayed').length;
-  const completedCount = trips.filter((t) => t.status === 'completed').length;
-
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
       <div className="page-header" style={{ marginBottom: 0 }}>
         <div>
-          <p className="page-eyebrow">
-            <span className="status-dot status-dot-green" aria-hidden="true" />
-            Trip Operations
-          </p>
-          <h1 className="page-title">Trips &amp; History</h1>
-          <p className="page-subtitle">
-            Start trips, monitor stop progress, flag delays, and record student boarding.
-          </p>
+          <h1 className="page-title">Trips</h1>
         </div>
         {['manager', 'admin'].includes(user?.role) ? (
           <Button
@@ -111,44 +101,9 @@ export function TripsPage() {
             }}
           >
             <Plus size={17} />
-            <span>Schedule Trip</span>
+            <span>Schedule trip</span>
           </Button>
         ) : null}
-      </div>
-
-      <div className="grid-kpi">
-        <StatCard
-          label="Total Trips"
-          value={totalTrips}
-          hint="Recorded corridors"
-          icon={Navigation}
-          iconTone="neutral"
-        />
-        <StatCard
-          label="In Transit"
-          value={activeCount}
-          hint="Live on route in view"
-          dotTone={activeCount > 0 ? 'green' : 'muted'}
-          icon={Play}
-          iconTone="green"
-        />
-        <StatCard
-          label="Delayed"
-          value={delayedCount}
-          hint={delayedCount > 0 ? 'Parents notified' : 'All running on schedule'}
-          hintTone={delayedCount > 0 ? 'amber' : undefined}
-          dotTone={delayedCount > 0 ? 'amber' : undefined}
-          tone={delayedCount > 0 ? 'amber' : 'default'}
-          icon={Clock}
-          iconTone={delayedCount > 0 ? 'amber' : 'neutral'}
-        />
-        <StatCard
-          label="Completed"
-          value={completedCount}
-          hint="Finished in view"
-          icon={CheckCircle2}
-          iconTone="green"
-        />
       </div>
 
       <SuccessBanner message={banner} onDismiss={() => setBanner('')} />
@@ -396,7 +351,10 @@ export function TripsPage() {
             label="Bus"
             required
             value={form.busId}
-            onChange={(e) => setForm({ ...form, busId: e.target.value })}
+            onChange={e => {
+              const bus = busesQuery.data?.find(item => item._id === e.target.value);
+              setForm({ busId: e.target.value, routeId: bus?.assignedRouteId?._id || '' });
+            }}
           >
             <option value="">Select bus...</option>
             {(busesQuery.data || []).map((b) => (
@@ -599,9 +557,9 @@ export function TripDetailPage() {
 
       <div className="grid-kpi">
         <StatCard
-          label="Assigned Vehicle"
+          label="Bus"
           value={trip.busId?.busNumber || '—'}
-          hint={trip.routeId?.code || 'Active corridor'}
+          hint={trip.routeId?.code || 'Active route'}
           icon={Bus}
           iconTone="green"
         />
@@ -614,16 +572,16 @@ export function TripDetailPage() {
           iconTone="green"
         />
         <StatCard
-          label="Student Manifest"
+          label="Students"
           value={`${boardedCount}/${totalManifest}`}
           hint="Checked in or dropped off"
           icon={Users}
           iconTone="coral"
         />
         <StatCard
-          label="Schedule Delta"
+          label="Delay"
           value={trip.delayMinutes ? `+${trip.delayMinutes}m` : 'On Time'}
-          hint={trip.delayReason || 'Nominal corridor flow'}
+          hint={trip.delayReason || 'No delay reported'}
           hintTone={trip.delayMinutes ? 'amber' : 'green'}
           dotTone={trip.delayMinutes ? 'amber' : 'green'}
           tone={trip.delayMinutes ? 'amber' : 'default'}

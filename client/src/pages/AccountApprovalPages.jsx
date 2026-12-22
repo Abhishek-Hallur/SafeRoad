@@ -3,7 +3,7 @@ import { Check, Clock3, ShieldCheck, X } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, getApiErrorMessage } from '../api/client.js';
-import { Badge } from '../components/Badge.jsx';
+import { getInitials } from '../components/ProfileAvatar.jsx';
 import { Button } from '../components/Button.jsx';
 import { Card } from '../components/Card.jsx';
 import { EmptyState, ErrorState, LoadingState, SuccessBanner } from '../components/StateBlocks.jsx';
@@ -72,7 +72,7 @@ function RequestCard({ request, review }) {
   const send = (status) => review.mutate({ id: request._id, status, studentCode: status === 'approved' && needsMatch ? code.trim() : undefined });
   const matches = request.matches || [];
   return (
-    <Card className="request-card">
+    <Card className="request-card school-review">
       <div>
         <div className="auth-form-kicker">{driver ? 'Driver' : 'Parent'}</div>
         <h2 className="page-title">{request.name}</h2>
@@ -81,19 +81,23 @@ function RequestCard({ request, review }) {
           <strong>{request.childName || student?.fullName} · {request.childClass || student?.grade}</strong>
           {student && <p>School record · {student.fullName} · {student.studentCode} · {student.guardianMobile || student.emergencyContact?.phone}</p>}
           {needsMatch && (matches.length ? (
-            <Select id={'child-' + request._id} label="Confirm the child with this mobile number" value={code} onChange={e => setCode(e.target.value)}>
-              <option value="">Choose the child</option>
-              {matches.map(item => <option key={item._id} value={item.studentCode}>{item.fullName} · {item.grade} · {item.studentCode}</option>)}
-            </Select>
+            <fieldset className="match-list">
+              <legend>Confirm the child</legend>
+              {matches.map(item => <label key={item._id}>
+                <input type="radio" name="child" checked={item.studentCode === code} onChange={() => setCode(item.studentCode)} />
+                {item.fullName} · Class {item.grade} · {item.studentCode}
+              </label>)}
+              <small>Mobile number matches school records</small>
+            </fieldset>
           ) : (
-            <Input id={'child-' + request._id} label="Enter the student ID from school records" value={code} onChange={e => setCode(e.target.value)} />
+            <Input id={'child-' + request._id} label="No mobile match. Check school records or enter a student ID." value={code} onChange={e => setCode(e.target.value)} />
           ))}
           {needsMatch && <Link className="inline-action-link" to="/roster">Check or add a student</Link>}
         </>}
       </div>
       <div className="request-actions">
         {pending && <>
-          <Button disabled={busy || (needsMatch && !code.trim())} onClick={() => send('approved')}><Check size={16} /> Approve</Button>
+          <Button disabled={busy || (needsMatch && !code.trim())} onClick={() => send('approved')}><Check size={16} /> Approve {driver ? 'driver' : 'parent'}</Button>
           <Button variant="secondary" disabled={busy} onClick={() => send('rejected')}><X size={16} /> Reject</Button>
         </>}
         {request.approvalStatus === 'approved' && <Button variant="secondary" disabled={busy} onClick={() => send('suspended')}>Pause access</Button>}
@@ -108,6 +112,7 @@ export function AccountApprovalsPage() {
   const queryClient = useQueryClient();
   const [actionError, setActionError] = useState('');
   const [actionSuccess, setActionSuccess] = useState('');
+  const [selected, setSelected] = useState(null);
   const [statusFilter, setStatusFilter] = useState('pending');
   const approvalsQuery = useQuery({
     queryKey: ['account-approvals', statusFilter],
@@ -121,6 +126,7 @@ export function AccountApprovalsPage() {
       setActionError('');
       setActionSuccess(result ? `Account status updated to ${result.approvalStatus}.` : 'Account status updated.');
       await queryClient.invalidateQueries({ queryKey: ['account-approvals'] });
+      setSelected(null);
       await queryClient.invalidateQueries({ queryKey: ['notifications'] });
       await queryClient.invalidateQueries({ queryKey: ['drivers'] });
       await queryClient.invalidateQueries({ queryKey: ['users'] });
@@ -133,27 +139,37 @@ export function AccountApprovalsPage() {
   if (approvalsQuery.isError) return <div className="page-stack"><ErrorState title="Could not load requests" message={getApiErrorMessage(approvalsQuery.error)} onRetry={() => approvalsQuery.refetch()} /></div>;
 
   const requests = approvalsQuery.data || [];
+  const current = requests.find(r => r._id === selected) || requests[0];
   return (
     <div className="page-stack">
       <header className="page-header">
-        <div>
-          <h1 className="font-display">Account requests</h1>
-          <p>Check the child and parent’s mobile number, or check the driver’s licence.</p>
-        </div>
-        <Badge status={statusFilter}>{requests.length} {statusFilter}</Badge>
+        <h1 className="page-title">Account requests <small className="school-count">{requests.length} {statusFilter === 'pending' ? 'waiting' : statusFilter}</small></h1>
+        <Select aria-label="Show requests" value={statusFilter} disabled={reviewMutation.isPending}
+          onChange={e => { setStatusFilter(e.target.value); setActionError(''); setActionSuccess(''); }}>
+          <option value="pending">Waiting for review</option>
+          <option value="approved">Approved</option>
+          <option value="rejected">Rejected</option>
+          <option value="suspended">Paused</option>
+        </Select>
       </header>
       {actionError ? <ErrorState title="Review not saved" message={actionError} /> : null}
       <SuccessBanner message={actionSuccess} onDismiss={() => setActionSuccess('')} />
-      <div role="group" aria-label="Filter account requests" style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-        {['pending', 'approved', 'rejected', 'suspended'].map((status) => (
-          <Button key={status} size="sm" variant={statusFilter === status ? 'primary' : 'secondary'} aria-pressed={statusFilter === status} onClick={() => setStatusFilter(status)}>
-            {status[0].toUpperCase() + status.slice(1)}
-          </Button>
-        ))}
-      </div>
       {requests.length === 0 ? (
         <EmptyState title={`No ${statusFilter} accounts`} description={statusFilter === 'pending' ? 'New parent and driver requests will appear here.' : `There are no ${statusFilter} accounts right now.`} />
-      ) : requests.map(request => <RequestCard key={request._id} request={request} review={reviewMutation} />)}
+      ) : (
+        <div className="review-grid">
+          <div className="school-panel review-list">
+            {requests.map(request => <button key={request._id} disabled={reviewMutation.isPending}
+              aria-pressed={request._id === current._id} onClick={() => {
+                setSelected(request._id); setActionError(''); setActionSuccess('');
+              }}>
+              <span className="school-avatar">{getInitials(request.name)}</span>
+              <span>{request.name}<small>{request.role === 'driver' ? 'Driver' : 'Parent'}</small></span>
+            </button>)}
+          </div>
+          <RequestCard key={current._id} request={current} review={reviewMutation} />
+        </div>
+      )}
     </div>
   );
 }

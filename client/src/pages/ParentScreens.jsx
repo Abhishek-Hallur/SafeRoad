@@ -1,178 +1,20 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { api, getApiErrorMessage, resolveAssetUrl } from '../api/client.js';
-import { Badge, StopEtaBadge } from '../components/Badge.jsx';
+import { Badge } from '../components/Badge.jsx';
 import { Button } from '../components/Button.jsx';
 import { Card } from '../components/Card.jsx';
 import { ChangePasswordCard } from '../components/ChangePasswordCard.jsx';
-import { FleetMap } from '../components/FleetMap.jsx';
 import { Input, Select, Textarea } from '../components/FormFields.jsx';
 import { ProfileAvatar } from '../components/ProfileAvatar.jsx';
-import { EmptyState, ErrorState, LoadingState, SuccessBanner } from '../components/StateBlocks.jsx';
+import { ErrorState, LoadingState, SuccessBanner } from '../components/StateBlocks.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
-
-function getChildLocationLabel(checkinStatus) {
-  if (checkinStatus === 'picked_up') {
-    return { label: 'On the bus', tone: 'green', dot: 'green' };
-  }
-  if (checkinStatus === 'dropped_off') {
-    return { label: 'At drop-off', tone: 'primary', dot: 'green' };
-  }
-  if (checkinStatus === 'absent') {
-    return { label: 'Absent', tone: 'danger', dot: 'red' };
-  }
-  return { label: 'Waiting for pickup', tone: 'amber', dot: 'amber' };
-}
-
-export function ParentLocationScreen() {
-  const [selectedIndex, setSelectedIndex] = useState(0);
-
-  const overviewQuery = useQuery({
-    queryKey: ['parent', 'overview'],
-    queryFn: async () => (await api.get('/parent/overview')).data.data,
-    refetchInterval: 4000
-  });
-
-  if (overviewQuery.isLoading) return <LoadingState rows={3} label="Loading child location" />;
-  if (overviewQuery.isError) {
-    return <ErrorState message={getApiErrorMessage(overviewQuery.error)} onRetry={() => overviewQuery.refetch()} />;
-  }
-
-  const children = overviewQuery.data?.children || [];
-  if (children.length === 0) {
-    return (
-      <EmptyState
-        title="No child linked yet"
-        description="Ask your school admin to link your child to your account."
-      />
-    );
-  }
-
-  const active = children[selectedIndex] || children[0];
-  const locState = getChildLocationLabel(active.todayCheckin?.status);
-  const stopIds = [String(active.student.pickupStopId || ''), String(active.student.dropoffStopId || '')].filter(Boolean);
-  const etaText = active.etaToChildStop && active.etaToChildStop.etaMinutes != null
-    ? active.etaToChildStop.status === 'passed'
-      ? 'Stop passed'
-      : `${active.etaToChildStop.etaMinutes} min ETA`
-    : active.activeTrip ? 'Waiting for GPS' : 'No active trip';
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <div className="screen-header" style={{ marginBottom: 0 }}>
-        <div>
-          <h1 className="screen-title">Live location</h1>
-          <p className="screen-subtitle">{active.student.fullName} · {active.student.grade}</p>
-        </div>
-
-        {children.length > 1 ? (
-          <div className="segmented-bar" role="group" aria-label="Select child">
-            {children.map((item, idx) => (
-              <button
-                key={item.student._id}
-                type="button"
-                aria-pressed={idx === selectedIndex}
-                className={`segmented-tab ${idx === selectedIndex ? 'active' : ''}`}
-                onClick={() => setSelectedIndex(idx)}
-              >
-                {item.student.fullName}
-              </button>
-            ))}
-          </div>
-        ) : null}
-      </div>
-
-      {/* Child Status Card */}
-      <Card
-        tone="primary"
-        className="card-hero"
-        style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16 }}
-      >
-        <div>
-          <div style={{ fontSize: '0.75rem', color: 'var(--primary-ink)', fontWeight: 600 }}>Current status</div>
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              fontSize: '1.25rem',
-              fontWeight: 600,
-              color: 'var(--text-primary)',
-              marginTop: 4
-            }}
-          >
-            <span aria-hidden="true" className={`status-dot status-dot-${locState.dot}`} />
-            <span>{locState.label}</span>
-          </div>
-          <div style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginTop: 4 }}>
-            {active.bus?.busNumber ? `Bus ${active.bus.busNumber}` : 'No bus assigned'}
-            {active.route?.name ? ` · ${active.route.name}` : ''}
-          </div>
-        </div>
-
-        <div style={{ textAlign: 'right' }}>
-          <div
-            className="mono"
-            style={{ fontSize: '1.5rem', fontWeight: 600, lineHeight: 1.2, color: 'var(--primary-ink)' }}
-          >
-            {etaText}
-          </div>
-        </div>
-      </Card>
-
-      {/* Map */}
-      <Card style={{ padding: 12 }}>
-        <FleetMap
-          buses={
-            active.bus
-              ? [
-                  {
-                    ...active.bus,
-                    currentLocation: active.activeTrip?.currentLocation || active.bus.currentLocation,
-                    isDelayed: active.activeTrip?.status === 'delayed'
-                  }
-                ]
-              : []
-          }
-          route={active.route}
-          stopEtas={active.stopEtas}
-          highlightStopIds={stopIds}
-          height="320px"
-        />
-      </Card>
-
-      {/* Stops List */}
-      {active.stopEtas?.length ? (
-        <Card>
-          <h2 style={{ margin: '0 0 12px' }}>Route stops</h2>
-          <div className="stop-timeline">
-            {active.stopEtas.map((stop) => {
-              const isMine =
-                String(stop.stopId) === String(active.student.pickupStopId) ||
-                String(stop.stopId) === String(active.student.dropoffStopId);
-              return (
-                <div key={stop.stopId} className={`stop-timeline-item ${isMine ? 'is-highlighted' : ''}`}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <span className="mono" style={{ fontWeight: 600 }}>#{stop.order}</span>
-                    <span style={{ fontWeight: 500 }}>{stop.name}</span>
-                    {isMine ? <Badge tone="primary">Your stop</Badge> : null}
-                  </div>
-                  <StopEtaBadge status={stop.status} etaMinutes={stop.etaMinutes} />
-                </div>
-              );
-            })}
-          </div>
-        </Card>
-      ) : null}
-    </div>
-  );
-}
 
 export function ParentComplaintsScreen() {
   const queryClient = useQueryClient();
-  const [title, setTitle] = useState('');
   const [category, setCategory] = useState('safety');
   const [description, setDescription] = useState('');
+  const [photoKey, setPhotoKey] = useState(0);
   const [attachment, setAttachment] = useState(null);
   const [banner, setBanner] = useState('');
   const [formError, setFormError] = useState('');
@@ -183,12 +25,11 @@ export function ParentComplaintsScreen() {
   });
 
   const submitMutation = useMutation({
-    mutationFn: async (e) => {
-      e.preventDefault();
+    mutationFn: async () => {
       setFormError('');
       setBanner('');
       const fd = new FormData();
-      fd.append('title', title);
+      fd.append('title', description.trim().replace(/\s+/g, ' ').slice(0, 100));
       fd.append('category', category);
       fd.append('severity', 'medium');
       fd.append('description', description);
@@ -198,10 +39,10 @@ export function ParentComplaintsScreen() {
       });
     },
     onSuccess: () => {
-      setTitle('');
       setDescription('');
       setAttachment(null);
-      setBanner('Complaint sent to the school admin.');
+      setPhotoKey(previous => previous + 1);
+      setBanner('Message sent to school.');
       queryClient.invalidateQueries({ queryKey: ['parent', 'complaints'] });
     },
     onError: (err) => setFormError(getApiErrorMessage(err, 'Could not send complaint'))
@@ -213,8 +54,7 @@ export function ParentComplaintsScreen() {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div className="screen-header" style={{ marginBottom: 0 }}>
         <div>
-          <h1 className="screen-title">Complaints</h1>
-          <p className="screen-subtitle">Report a concern or check responses from the school admin</p>
+          <h1 className="screen-title">Get help</h1>
         </div>
       </div>
 
@@ -222,23 +62,16 @@ export function ParentComplaintsScreen() {
       {formError ? <ErrorState title="Could not send complaint" message={formError} /> : null}
 
       <Card>
-        <h2 style={{ margin: '0 0 12px' }}>New complaint</h2>
-        <form onSubmit={submitMutation.mutate} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <Input
-            label="Subject"
-            placeholder="e.g. Bus arrived 15 minutes late"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            required
-          />
-          <Select label="Category" value={category} onChange={(e) => setCategory(e.target.value)}>
+        <h2 style={{ margin: '0 0 12px' }}>Tell the school</h2>
+        <form onSubmit={event => { event.preventDefault(); submitMutation.mutate(); }} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <Select label="What is the problem?" value={category} onChange={(e) => setCategory(e.target.value)}>
             <option value="delay">Delay</option>
             <option value="safety">Safety</option>
             <option value="behavior">Driver or student behavior</option>
             <option value="other">Other</option>
           </Select>
           <Textarea
-            label="Details"
+            label="Tell us what happened" minLength={5} maxLength={1000}
             placeholder="Include the bus number, stop, and time if relevant"
             rows={3}
             value={description}
@@ -247,24 +80,24 @@ export function ParentComplaintsScreen() {
           />
           <div className="field-group">
             <label htmlFor="parent-complaint-photo" className="field-label">
-              Photo attachment (optional)
+              Add a photo (optional)
             </label>
             <input
               id="parent-complaint-photo"
-              type="file"
+              key={photoKey} type="file"
               accept="image/jpeg,image/png,image/webp"
               className="field-control"
               onChange={(e) => setAttachment(e.target.files?.[0] || null)}
             />
           </div>
           <Button type="submit" loading={submitMutation.isPending} style={{ alignSelf: 'flex-start' }}>
-            Send complaint
+            Send to school
           </Button>
         </form>
       </Card>
 
       <Card>
-        <h2 style={{ margin: '0 0 12px' }}>Your complaints</h2>
+        <h2 style={{ margin: '0 0 12px' }}>Your messages</h2>
         {incidentsQuery.isLoading ? (
           <LoadingState rows={2} label="Loading complaints" />
         ) : incidentsQuery.isError ? (
@@ -275,7 +108,7 @@ export function ParentComplaintsScreen() {
           />
         ) : complaints.length === 0 ? (
           <p style={{ margin: 0, maxWidth: '65ch', color: 'var(--text-secondary)' }}>
-            You haven&apos;t sent any complaints yet. If something comes up on a route, use the form above to let the school admin know.
+            No messages yet.
           </p>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -363,8 +196,7 @@ export function ParentProfileScreen() {
   }, [overviewQuery.data]);
 
   const saveParentMutation = useMutation({
-    mutationFn: async (e) => {
-      e.preventDefault();
+    mutationFn: async () => {
       setErrorMsg('');
       setBanner('');
       return api.patch('/auth/me', { name, phone });
@@ -381,14 +213,15 @@ export function ParentProfileScreen() {
       setErrorMsg('');
       setBanner('');
       const vals = childEdits[studentId];
+      if (!vals) throw new Error('Please wait for the child details to load.');
       return api.patch(`/parent/children/${studentId}`, {
         fullName: vals.fullName,
-        grade: vals.grade,
-        emergencyContact: {
+        grade: vals.grade.trim() || undefined,
+        emergencyContact: vals.emergencyName.trim() || vals.emergencyPhone.trim() ? {
           name: vals.emergencyName,
           phone: vals.emergencyPhone,
           relation: vals.emergencyRelation
-        }
+        } : undefined
       });
     },
     onSuccess: () => {
@@ -403,7 +236,6 @@ export function ParentProfileScreen() {
       <div className="screen-header" style={{ marginBottom: 0 }}>
         <div>
           <h1 className="screen-title">Profile</h1>
-          <p className="screen-subtitle">View and edit your details and your child&apos;s basic information</p>
         </div>
       </div>
 
@@ -411,11 +243,11 @@ export function ParentProfileScreen() {
       {errorMsg ? <ErrorState title="Update failed" message={errorMsg} /> : null}
 
       <Card>
-        <h2 style={{ margin: '0 0 14px' }}>Parent account</h2>
+        <h2 style={{ margin: '0 0 14px' }}>My details</h2>
         <div style={{ paddingBottom: 16, marginBottom: 16, borderBottom: 'var(--border-hairline)' }}>
           <ProfileAvatar user={user} size="lg" editable onUpdated={refreshProfile} />
         </div>
-        <form onSubmit={saveParentMutation.mutate} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <form onSubmit={event => { event.preventDefault(); saveParentMutation.mutate(); }} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <Input label="Full name" value={name} onChange={(e) => setName(e.target.value)} required />
           <div>
             <Input label="Email" value={user?.email || ''} disabled />
@@ -430,6 +262,8 @@ export function ParentProfileScreen() {
         </form>
       </Card>
 
+      {overviewQuery.isLoading && <LoadingState rows={2} label="Getting child details" />}
+      {overviewQuery.isError && <ErrorState title="Could not load child details" message={getApiErrorMessage(overviewQuery.error)} onRetry={() => overviewQuery.refetch()} />}
       {children.map(({ student }) => {
         const vals = childEdits[student._id] || {
           fullName: student.fullName || '',
@@ -445,29 +279,27 @@ export function ParentProfileScreen() {
           }));
 
         return (
-          <Card key={student._id}>
-            <h2 style={{ margin: '0 0 12px' }}>
-              Child details · ID {student.studentCode}
-            </h2>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <details key={student._id} className="school-panel ride-details">
+            <summary>{student.fullName} · {student.studentCode}</summary>
+            <form className="ride-options" onSubmit={e => { e.preventDefault(); saveChildMutation.mutate(student._id); }}>
               <Input
-                label="Child's full name"
+                label="Child's full name" required minLength={2} maxLength={100}
                 value={vals.fullName}
                 onChange={(e) => updateField('fullName', e.target.value)}
               />
               <Input
-                label="Grade"
+                label="Class" maxLength={20}
                 value={vals.grade}
                 onChange={(e) => updateField('grade', e.target.value)}
               />
               <div className="grid-2">
                 <Input
-                  label="Emergency contact name"
+                  label="Emergency contact name" required={!!vals.emergencyPhone} minLength={2} maxLength={80}
                   value={vals.emergencyName}
                   onChange={(e) => updateField('emergencyName', e.target.value)}
                 />
                 <Input
-                  label="Emergency contact phone"
+                  label="Emergency contact phone" type="tel" required={!!vals.emergencyName} minLength={5} maxLength={30}
                   value={vals.emergencyPhone}
                   onChange={(e) => updateField('emergencyPhone', e.target.value)}
                 />
@@ -475,13 +307,13 @@ export function ParentProfileScreen() {
               <Button
                 variant="secondary"
                 loading={saveChildMutation.isPending}
-                onClick={() => saveChildMutation.mutate(student._id)}
+                type="submit"
                 style={{ alignSelf: 'flex-start' }}
               >
                 Save child details
               </Button>
-            </div>
-          </Card>
+            </form>
+          </details>
         );
       })}
 

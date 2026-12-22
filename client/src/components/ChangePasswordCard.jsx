@@ -26,8 +26,7 @@ export function ChangePasswordCard() {
   }, []);
 
   const mutation = useMutation({
-    mutationFn: async (e) => {
-      e.preventDefault();
+    mutationFn: async () => {
       setErrorMsg('');
       setBanner('');
       if (newPassword.length < 8 || !/[A-Z]/.test(newPassword) || !/[a-z]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
@@ -79,7 +78,7 @@ export function ChangePasswordCard() {
         </div>
       ) : null}
 
-      <form onSubmit={mutation.mutate} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <form onSubmit={event => { event.preventDefault(); mutation.mutate(); }} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <Input
           label="Current password"
           type="password"

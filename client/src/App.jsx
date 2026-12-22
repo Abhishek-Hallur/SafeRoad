@@ -21,9 +21,6 @@ const ResetPasswordPage = lazy(() =>
   import('./pages/AuthPages.jsx').then((m) => ({ default: m.ResetPasswordPage }))
 );
 
-const ParentLocationScreen = lazy(() =>
-  import('./pages/ParentScreens.jsx').then((m) => ({ default: m.ParentLocationScreen }))
-);
 const ParentDashboardPage = lazy(() =>
   import('./pages/ParentDashboardPage.jsx').then((m) => ({ default: m.ParentDashboardPage }))
 );
@@ -187,7 +184,7 @@ export default function App() {
             path="/parent/location"
             element={
               <ProtectedRoute allowedRoles={['parent', 'student']}>
-                <ParentLocationScreen />
+                <ParentDashboardPage showMap />
               </ProtectedRoute>
             }
           />

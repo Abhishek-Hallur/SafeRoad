@@ -48,8 +48,10 @@ export function BusScanModal({ isOpen, busNumber, onClose, onConfirm }) {
       }
       try {
         const codes = await detector.detect(videoRef.current);
+        if (stopped) return;
         if (codes[0]?.rawValue && confirm(codes[0].rawValue)) return;
       } catch {
+        if (stopped) return;
         stopCamera();
         setError('Camera scan failed. Enter the code printed beside the bus QR instead.');
         return;
@@ -64,13 +66,20 @@ export function BusScanModal({ isOpen, busNumber, onClose, onConfirm }) {
       }
       try {
         detector = new window.BarcodeDetector({ formats: ['qr_code'] });
-        streamRef.current = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
-        if (stopped) return;
-        videoRef.current.srcObject = streamRef.current;
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+        if (stopped) {
+          stream.getTracks().forEach(track => track.stop());
+          return;
+        }
+        streamRef.current = stream;
+        videoRef.current.srcObject = stream;
         await videoRef.current.play();
+        if (stopped) return;
         setCameraReady(true);
         frameRef.current = requestAnimationFrame(scan);
       } catch (cause) {
+        if (stopped) return;
+        stopCamera();
         setMessage('Allow camera access, or enter the code printed beside the bus QR.');
         setError(cause?.name === 'NotAllowedError' ? 'Camera permission is off.' : 'Could not open the camera.');
       }

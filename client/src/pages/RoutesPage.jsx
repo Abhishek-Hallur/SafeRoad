@@ -6,7 +6,6 @@ import {
   Clock,
   Compass,
   MapPin,
-  Navigation,
   Plus,
   Route as RouteIcon,
   Search,
@@ -18,6 +17,7 @@ import { api, extractApiFieldErrors, getApiErrorMessage } from '../api/client.js
 import { Badge } from '../components/Badge.jsx';
 import { Button } from '../components/Button.jsx';
 import { Card, StatCard } from '../components/Card.jsx';
+import { StudentLocationPicker } from '../components/StudentLocationPicker.jsx';
 import { FleetMap } from '../components/FleetMap.jsx';
 import { Input, Select, Textarea } from '../components/FormFields.jsx';
 import { Modal } from '../components/Modal.jsx';
@@ -29,31 +29,14 @@ import { useDebounce } from '../hooks/useDebounce.js';
 let stopClientSeq = 1;
 const makeStopCid = () => `stop-cid-${stopClientSeq++}`;
 
-const createDefaultStops = () => [
-  {
-    _cid: makeStopCid(),
-    name: 'Starting Stop',
-    address: '100 Main St',
-    lat: 18.5343,
-    lng: 73.8497,
-    order: 1,
-    scheduledOffsetMinutes: 0,
-    stopType: 'pickup'
-  },
-  {
-    _cid: makeStopCid(),
-    name: 'SafeRoad School Campus',
-    address: '800 Van Ness Ave',
-    lat: 18.5204,
-    lng: 73.8567,
-    order: 2,
-    scheduledOffsetMinutes: 25,
-    stopType: 'dropoff'
-  }
-];
+function blankStop() {
+  return { _cid: makeStopCid(), name: '', address: '', lat: null, lng: null };
+}
+
+const createDefaultStops = () => [blankStop(), blankStop()];
 
 const DIRECTION_TABS = [
-  { value: '', label: 'All Corridors' },
+  { value: '', label: 'All routes' },
   { value: 'morning_pickup', label: 'Morning Pickup' },
   { value: 'afternoon_dropoff', label: 'Afternoon Drop-off' }
 ];
@@ -73,6 +56,7 @@ export function RoutesPage() {
   const errorSummaryRef = useRef(null);
   const debouncedSearch = useDebounce(search, 300);
 
+  const [activeStop, setActiveStop] = useState(0);
   const [form, setForm] = useState(() => ({
     name: '',
     code: '',
@@ -109,7 +93,8 @@ export function RoutesPage() {
       setFieldErrors({});
       queryClient.invalidateQueries({ queryKey: ['routes'] });
       setModalOpen(false);
-      setBanner('Route created with ordered stops.');
+      queryClient.invalidateQueries({ queryKey: ['admin', 'alerts'] });
+      setBanner('Route saved.');
     },
     onError: (err) => {
       setFieldErrors(extractApiFieldErrors(err));
@@ -118,58 +103,44 @@ export function RoutesPage() {
     }
   });
 
-  function updateStop(index, field, value) {
-    setForm((prev) => {
-      const nextStops = prev.stops.map((s, idx) => (idx === index ? { ...s, [field]: value } : s));
-      return { ...prev, stops: nextStops };
+  const routes = routesQuery.data?.data || [];
+  const current = form.stops[activeStop];
+  function changeStop(changes) {
+    setForm(prev => ({ ...prev, stops: prev.stops.map(stop =>
+      stop._cid === current._cid ? { ...stop, ...changes } : stop
+    ) }));
+  }
+
+  function saveRoute(event) {
+    event.preventDefault();
+    setFieldErrors({});
+    const missing = form.stops.findIndex(stop => stop.name.trim().length < 2 || stop.lat == null || stop.lng == null);
+    if (missing >= 0) {
+      setActiveStop(missing);
+      setFormError('Enter the name and mark stop ' + (missing + 1) + ' on the map.');
+      return;
+    }
+    setFormError('');
+    const last = form.stops.length - 1;
+    createMutation.mutate({
+      ...form,
+      code: form.code.trim() || 'RT-' + crypto.randomUUID().slice(0, 8).toUpperCase(),
+      stops: form.stops.map((stop, index) => ({
+        ...stop, order: index + 1,
+        scheduledOffsetMinutes: Math.round(form.estimatedDurationMinutes * index / last),
+        stopType: index === 0 ? 'pickup' : index === last ? 'dropoff' : 'both'
+      }))
     });
   }
-
-  function addStop() {
-    setForm((prev) => ({
-      ...prev,
-      stops: [
-        ...prev.stops,
-        {
-          _cid: makeStopCid(),
-          name: `Stop ${prev.stops.length + 1}`,
-          address: '',
-          lat: 18.5204,
-          lng: 73.8567,
-          order: prev.stops.length + 1,
-          scheduledOffsetMinutes: prev.stops.length * 10,
-          stopType: 'both'
-        }
-      ]
-    }));
-  }
-
-  const routes = routesQuery.data?.data || [];
-  const totalRoutes = routesQuery.data?.meta?.total ?? routes.length;
-  const morningCount = routes.filter((r) => r.direction === 'morning_pickup').length;
-  const afternoonCount = routes.filter((r) => r.direction === 'afternoon_dropoff').length;
-  const avgDuration =
-    routes.length > 0
-      ? Math.round(routes.reduce((sum, r) => sum + (r.estimatedDurationMinutes || 0), 0) / routes.length)
-      : 0;
-  const totalStopsInView = routes.reduce((sum, r) => sum + (r.stops?.length || 0), 0);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
       <div className="page-header" style={{ marginBottom: 0 }}>
-        <div>
-          <p className="page-eyebrow">
-            <span className="status-dot status-dot-green" aria-hidden="true" />
-            Corridors &amp; Stops
-          </p>
-          <h1 className="page-title">Route &amp; Stop Management</h1>
-          <p className="page-subtitle">
-            Define ordered pickup and drop-off points, stop schedules, and map coordinates.
-          </p>
-        </div>
+        <h1 className="page-title">Routes</h1>
         {canManage ? (
           <Button
             onClick={() => {
+              setActiveStop(0);
               setFormError('');
               setFieldErrors({});
               setForm({
@@ -184,41 +155,9 @@ export function RoutesPage() {
             }}
           >
             <Plus size={17} />
-            <span>Create Route</span>
+            <span>Add route</span>
           </Button>
         ) : null}
-      </div>
-
-      <div className="grid-kpi">
-        <StatCard
-          label="Total Corridors"
-          value={totalRoutes}
-          hint={`${totalStopsInView} stops in view`}
-          hintTone="green"
-          icon={RouteIcon}
-          iconTone="green"
-        />
-        <StatCard
-          label="Morning Pickup"
-          value={morningCount}
-          hint="Inbound school runs"
-          icon={Compass}
-          iconTone="green"
-        />
-        <StatCard
-          label="Afternoon Drop-off"
-          value={afternoonCount}
-          hint="Outbound return runs"
-          icon={Navigation}
-          iconTone="amber"
-        />
-        <StatCard
-          label="Avg Run Time"
-          value={`${avgDuration}m`}
-          hint="Estimated corridor duration"
-          icon={Clock}
-          iconTone="coral"
-        />
       </div>
 
       <SuccessBanner message={banner} onDismiss={() => setBanner('')} />
@@ -390,7 +329,7 @@ export function RoutesPage() {
                       </div>
 
                       <Link to={`/routes/${route._id}`} className="btn btn-secondary btn-sm">
-                        <span>Inspect Stops &amp; Map</span>
+                        <span>View route</span>
                         <ArrowUpRight size={14} />
                       </Link>
                     </div>
@@ -405,144 +344,52 @@ export function RoutesPage() {
 
       <Modal
         isOpen={modalOpen}
-        title="Create Route"
-        subtitle="Add at least 2 ordered stops."
+        title="Add route"
         onClose={() => setModalOpen(false)}
       >
-        {formError ? <ErrorState summaryRef={errorSummaryRef} title="Check route details" message={formError} /> : null}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            setFormError('');
-            setFieldErrors({});
-            createMutation.mutate(form);
-          }}
-          style={{ display: 'flex', flexDirection: 'column', gap: 14, marginTop: formError ? 12 : 0 }}
-        >
+        <form className="school-fields" onSubmit={saveRoute}>
           <div className="grid-2">
-            <Input
-              label="Route Name"
-              required
-              error={fieldErrors.name}
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-            />
-            <Input
-              label="Route Code"
-              required
-              placeholder="RT-SOUTH-04"
-              error={fieldErrors.code}
-              value={form.code}
-              onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase() })}
-            />
-          </div>
-          <div className="grid-2">
-            <Select
-              label="Direction"
-              error={fieldErrors.direction}
-              value={form.direction}
-              onChange={(e) => setForm({ ...form, direction: e.target.value })}
-            >
-              <option value="morning_pickup">Morning Pickup</option>
-              <option value="afternoon_dropoff">Afternoon Drop-off</option>
+            <Input label="Route name" required minLength={2} maxLength={100} error={fieldErrors.name} value={form.name}
+              onChange={e => setForm({ ...form, name: e.target.value })} />
+            <Select label="Direction" value={form.direction} onChange={e => setForm({ ...form, direction: e.target.value })}>
+              <option value="morning_pickup">Morning pickup</option>
+              <option value="afternoon_dropoff">Afternoon drop-off</option>
             </Select>
-            <Input
-              label="Est. Duration (min)"
-              type="number"
-              error={fieldErrors.estimatedDurationMinutes}
-              value={form.estimatedDurationMinutes}
-              onChange={(e) => setForm({ ...form, estimatedDurationMinutes: Number(e.target.value) })}
-            />
           </div>
-          <Textarea
-            label="Description"
-            rows={2}
-            error={fieldErrors.description}
-            value={form.description}
-            onChange={(e) => setForm({ ...form, description: e.target.value })}
-          />
-
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <strong style={{ fontSize: '0.9rem' }}>Stops ({form.stops.length})</strong>
-            <Button variant="secondary" size="sm" onClick={addStop}>
-              + Add Stop
-            </Button>
-          </div>
-          {form.stops.map((stop, idx) => (
-            <div
-              key={stop._cid || stop._id || idx}
-              style={{
-                padding: 12,
-                borderRadius: 'var(--radius-control)',
-                backgroundColor: 'var(--bg-low)',
-                border: 'var(--border-hairline)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 8
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span className="badge badge-tint">Stop #{idx + 1}</span>
-                {form.stops.length > 2 ? (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    aria-label={`Remove stop ${idx + 1}`}
-                    onClick={() =>
-                      setForm((prev) => ({
-                        ...prev,
-                        stops: prev.stops
-                          .filter((_, i) => i !== idx)
-                          .map((s, nIdx) => ({ ...s, order: nIdx + 1 }))
-                      }))
-                    }
-                  >
-                    <Trash2 size={14} />
-                  </Button>
-                ) : null}
-              </div>
-              <div className="grid-2">
-                <Input
-                  aria-label={`Stop ${idx + 1} name`}
-                  placeholder="Stop name"
-                  value={stop.name}
-                  onChange={(e) => updateStop(idx, 'name', e.target.value)}
-                />
-                <Input
-                  aria-label={`Stop ${idx + 1} address`}
-                  placeholder="Address"
-                  value={stop.address}
-                  onChange={(e) => updateStop(idx, 'address', e.target.value)}
-                />
-              </div>
-              <div className="grid-2">
-                <Input
-                  aria-label={`Stop ${idx + 1} latitude`}
-                  placeholder="Latitude"
-                  type="number"
-                  step="any"
-                  value={stop.lat}
-                  onChange={(e) => updateStop(idx, 'lat', Number(e.target.value))}
-                />
-                <Input
-                  aria-label={`Stop ${idx + 1} longitude`}
-                  placeholder="Longitude"
-                  type="number"
-                  step="any"
-                  value={stop.lng}
-                  onChange={(e) => updateStop(idx, 'lng', Number(e.target.value))}
-                />
-              </div>
+          <details>
+            <summary>Trip time and route code</summary>
+            <div className="grid-2">
+              <Input label="Trip time (minutes)" type="number" min={5} max={300} required value={form.estimatedDurationMinutes}
+                onChange={e => setForm({ ...form, estimatedDurationMinutes: Number(e.target.value) })} />
+              <Input label="Route code" placeholder="Created automatically" error={fieldErrors.code} value={form.code}
+                onChange={e => setForm({ ...form, code: e.target.value.toUpperCase() })} />
             </div>
-          ))}
-
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12 }}>
-            <Button variant="ghost" onClick={() => setModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" loading={createMutation.isPending}>
-              Save Route
-            </Button>
+            <Textarea label="Description" maxLength={400} rows={2} value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} />
+          </details>
+          <div className="school-buttons">
+            {form.stops.map((stop, index) => <Button key={stop._cid} size="sm" aria-pressed={index === activeStop}
+              variant={index === activeStop ? 'primary' : 'secondary'} onClick={() => setActiveStop(index)}>
+              {index + 1}. {stop.name || 'Stop'}{stop.lat != null && ' ✓'}
+            </Button>)}
+            <Button size="sm" variant="ghost" disabled={form.stops.length >= 30} onClick={() => {
+              setActiveStop(form.stops.length);
+              setForm({ ...form, stops: [...form.stops, blankStop()] });
+            }}>+ Add stop</Button>
+          </div>
+          {formError && <ErrorState summaryRef={errorSummaryRef} title="Check route details" message={formError} />}
+          <div className="school-line">
+            <Input label={'Stop ' + (activeStop + 1) + ' name'} maxLength={100} value={current.name}
+              onChange={e => changeStop({ name: e.target.value })} />
+            {form.stops.length > 2 && <Button variant="ghost" aria-label="Remove this stop" onClick={() => {
+              setActiveStop(Math.max(0, activeStop - 1));
+              setForm({ ...form, stops: form.stops.filter(stop => stop !== current) });
+            }}><Trash2 size={17} /></Button>}
+          </div>
+          <StudentLocationPicker key={current._cid} label="Mark the stop" value={current.lat == null ? null : current}
+            center={form.stops[activeStop - 1]} onChange={changeStop} />
+          <div className="school-buttons">
+            {activeStop < form.stops.length - 1 && <Button variant="secondary" onClick={() => setActiveStop(activeStop + 1)}>Next stop</Button>}
+            <Button type="submit" loading={createMutation.isPending}>Save route</Button>
           </div>
         </form>
       </Modal>
@@ -560,8 +407,7 @@ export function RouteDetailPage() {
   const [newStop, setNewStop] = useState({
     name: '',
     address: '',
-    lat: 18.5204,
-    lng: 73.8567,
+    lat: null, lng: null,
     scheduledOffsetMinutes: 15,
     stopType: 'both'
   });
@@ -581,12 +427,12 @@ export function RouteDetailPage() {
     onSuccess: () => {
       setStopError('');
       queryClient.invalidateQueries({ queryKey: ['route', id] });
+      queryClient.invalidateQueries({ queryKey: ['routes'] });
       setBanner('Route stops updated.');
       setNewStop({
         name: '',
         address: '',
-        lat: 18.5204,
-        lng: 73.8567,
+        lat: null, lng: null,
         scheduledOffsetMinutes: 15,
         stopType: 'both'
       });
@@ -644,7 +490,7 @@ export function RouteDetailPage() {
           iconTone="amber"
         />
         <StatCard
-          label="Corridor Direction"
+          label="Route Direction"
           value={isMorning ? 'Inbound' : 'Outbound'}
           hint={isMorning ? 'Morning Pickup' : 'Afternoon Drop-off'}
           icon={Compass}
@@ -724,11 +570,15 @@ export function RouteDetailPage() {
           {canManage ? (
             <Card>
               <h3 className="font-display" style={{ margin: '0 0 12px 0', fontSize: '1.05rem', fontWeight: 500 }}>
-                Append New Stop
+                Add a stop
               </h3>
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
+                  if (newStop.lat == null) {
+                    setStopError('Mark this stop on the map.');
+                    return;
+                  }
                   const next = [
                     ...sortedStops,
                     { ...newStop, order: sortedStops.length + 1 }
@@ -743,30 +593,12 @@ export function RouteDetailPage() {
                   value={newStop.name}
                   onChange={(e) => setNewStop({ ...newStop, name: e.target.value })}
                 />
-                <Input
-                  label="Address"
-                  value={newStop.address}
-                  onChange={(e) => setNewStop({ ...newStop, address: e.target.value })}
-                />
+                <StudentLocationPicker key={sortedStops.length} label="Mark the stop"
+                  value={newStop.lat == null ? null : newStop} center={sortedStops.at(-1)}
+                  onChange={location => setNewStop(prev => ({ ...prev, ...location }))} />
                 <div className="grid-2">
                   <Input
-                    label="Latitude"
-                    type="number"
-                    step="any"
-                    value={newStop.lat}
-                    onChange={(e) => setNewStop({ ...newStop, lat: Number(e.target.value) })}
-                  />
-                  <Input
-                    label="Longitude"
-                    type="number"
-                    step="any"
-                    value={newStop.lng}
-                    onChange={(e) => setNewStop({ ...newStop, lng: Number(e.target.value) })}
-                  />
-                </div>
-                <div className="grid-2">
-                  <Input
-                    label="Offset (min)"
+                    label="Minutes from start"
                     type="number"
                     value={newStop.scheduledOffsetMinutes}
                     onChange={(e) =>

@@ -8,7 +8,7 @@ function equalValue(left, right) {
 function matchesTripFilter(trip, filter) {
   return Object.entries(filter).every(([field, expected]) => {
     const actual = trip[field];
-    if (expected && typeof expected === 'object' && !Array.isArray(expected)) {
+    if (expected && typeof expected === 'object' && expected._bsontype !== 'ObjectId' && !Array.isArray(expected)) {
       if (Array.isArray(expected.$in)) return expected.$in.some((value) => equalValue(actual, value));
       if (expected.$ne !== undefined) return !equalValue(actual, expected.$ne);
       return false;
@@ -58,10 +58,13 @@ export async function queryTrips(filter = {}, { sort = {}, skip = 0, limit = 0, 
   const candidateField = ['driverId', 'routeId', 'busId', 'status']
     .find((field) => filter[field] !== undefined);
   const safeFilter = candidateField ? { [candidateField]: filter[candidateField] } : {};
-  const candidates = await applyPopulate(Trip.find(safeFilter), populate).lean();
+  // Match plain IDs before replacing them with bus, driver or route records.
+  const candidates = await Trip.find(safeFilter).lean();
   const matching = sortTrips(candidates.filter((trip) => matchesTripFilter(trip, filter)), sort);
+  const page = matching.slice(skip, limit ? skip + limit : undefined);
+  const relations = populate.map(({ path, select = '' }) => ({ field: path, select }));
   return {
-    items: matching.slice(skip, limit ? skip + limit : undefined),
+    items: relations.length ? await Promise.all(page.map(item => Trip.populate(item, relations))) : page,
     total: matching.length
   };
 }

@@ -123,12 +123,13 @@ export async function getDashboardSummary(user) {
 
 export async function getAdminOperationalAlerts() {
   await expireIdleBuses();
-  const [buses, unassignedStudents, unassignedCount, routes] = await Promise.all([
+  const [buses, unassignedStudents, unassignedCount, routes, openIncidents] = await Promise.all([
     Bus.find({ status: { $ne: 'maintenance' } }).select('busNumber status currentLocation').lean(),
     Student.find({ isActive: true, $or: [{ routeId: null }, { routeId: { $exists: false } }] })
       .select('fullName studentCode').limit(20).lean(),
     Student.countDocuments({ isActive: true, $or: [{ routeId: null }, { routeId: { $exists: false } }] }),
-    Route.find({ isActive: true }).select('name code stops').lean()
+    Route.find({ isActive: true }).select('name code stops').lean(),
+    Incident.countDocuments({ status: { $in: ['open', 'investigating'] } })
   ]);
   const now = Date.now();
   const issues = [];
@@ -139,7 +140,7 @@ export async function getAdminOperationalAlerts() {
   });
   if (unassignedStudents.length) issues.push({
     type: 'unassigned_students', severity: 'warning', title: `${unassignedCount} student${unassignedCount === 1 ? '' : 's'} need a route`,
-    message: `${unassignedStudents.slice(0, 3).map((student) => student.fullName).join(', ')}${unassignedCount > 3 ? ' and others' : ''}.`, href: '/students'
+    message: `${unassignedStudents.slice(0, 3).map((student) => student.fullName).join(', ')}${unassignedCount > 3 ? ' and others' : ''}.`, href: '/roster'
   });
 
   const overlaps = findNearbyRoutePairs(routes);
@@ -147,7 +148,9 @@ export async function getAdminOperationalAlerts() {
     type: 'route_overlap', severity: 'warning', title: `${overlaps.length} route pair${overlaps.length === 1 ? '' : 's'} share nearby stops`,
     message: `${overlaps.slice(0, 3).join('; ')}${overlaps.length > 3 ? '; review remaining pairs in Routes' : ''}. Stops within 150 m are flagged for review.`, href: '/routes'
   });
-  return { issues, checkedAt: new Date(now).toISOString(), idleTimeoutSeconds: BUS_GPS_IDLE_TIMEOUT_MS / 1000 };
+  const moving = buses.filter(bus => telemetryStatus(bus, now) === 'active').length;
+  const stopped = buses.length - offline.length - moving;
+  return { moving, stopped, openIncidents, issues, checkedAt: new Date(now).toISOString(), idleTimeoutSeconds: BUS_GPS_IDLE_TIMEOUT_MS / 1000 };
 }
 
 export async function getLiveTrackingData(user) {
@@ -157,7 +160,7 @@ export async function getLiveTrackingData(user) {
   let childrenSummary = null;
 
   if (['parent', 'student'].includes(user.role)) {
-    const children = await listActiveStudentsForAccount(user._id, { select: 'fullName grade routeId pickupStopId dropoffStopId linkedAccountIds' });
+    const children = await listActiveStudentsForAccount(user._id, { select: 'fullName grade routeId pickupStopId dropoffStopId' });
     const routeIds = children.map((c) => c.routeId).filter(Boolean);
     busFilter = { assignedRouteId: { $in: routeIds } };
     tripFilter = { ...tripFilter, routeId: { $in: routeIds } };
@@ -184,7 +187,7 @@ export async function getLiveTrackingData(user) {
       ]
     })
   ]);
-  const activeTrips = tripResult.items;
+  const activeTrips = childrenSummary ? tripResult.items.map(({ studentCheckins, ...trip }) => trip) : tripResult.items;
 
   const now = Date.now();
   return {

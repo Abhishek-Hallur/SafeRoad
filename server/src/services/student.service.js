@@ -206,7 +206,8 @@ export async function getParentOverview(parentId) {
 
   const busByRoute = new Map();
   for (const bus of buses) {
-    busByRoute.set(String(bus.assignedRouteId), bus);
+    const key = String(bus.assignedRouteId);
+    busByRoute.set(key, [...(busByRoute.get(key) || []), bus]);
   }
 
   const latestTripByRoute = new Map();
@@ -214,7 +215,9 @@ export async function getParentOverview(parentId) {
     const key = String(trip.routeId);
     const existing = latestTripByRoute.get(key);
     const priority = { in_progress: 3, delayed: 3, scheduled: 2, completed: 1 };
-    if (!existing || (priority[trip.status] || 0) > (priority[existing.status] || 0)) {
+    const earlier = trip.status === 'scheduled' && existing?.status === 'scheduled' &&
+      new Date(trip.scheduledStartAt) < new Date(existing.scheduledStartAt);
+    if (!existing || earlier || (priority[trip.status] || 0) > (priority[existing.status] || 0)) {
       latestTripByRoute.set(key, trip);
     }
   }
@@ -222,11 +225,14 @@ export async function getParentOverview(parentId) {
   const enriched = children.map((child) => {
     const route = child.routeId || null;
     const routeKey = route ? String(route._id) : null;
-    const bus = routeKey ? busByRoute.get(routeKey) || null : null;
     const trip = routeKey ? latestTripByRoute.get(routeKey) || null : null;
+    const available = busByRoute.get(routeKey) || [];
+    const bus = trip ? available.find(item => String(item._id) === String(trip.busId)) || null :
+      available.length === 1 ? available[0] : null;
 
     const stopEtas = route && trip ? computeStopEtas(route, trip) : [];
-    const targetStopId = child.pickupStopId || child.dropoffStopId;
+    const targetStopId = route?.direction === 'afternoon_dropoff'
+      ? child.dropoffStopId || child.pickupStopId : child.pickupStopId || child.dropoffStopId;
     const childStopEta = stopEtas.find((s) => String(s.stopId) === String(targetStopId)) || null;
     const todayCheckin =
       trip?.studentCheckins?.find((c) => String(c.studentId) === String(child._id)) || null;
@@ -243,7 +249,10 @@ export async function getParentOverview(parentId) {
       },
       route,
       bus,
-      activeTrip: trip,
+      activeTrip: trip ? {
+        _id: trip._id, status: trip.status, scheduledStartAt: trip.scheduledStartAt,
+        currentLocation: trip.currentLocation, delayMinutes: trip.delayMinutes, delayReason: trip.delayReason
+      } : null,
       stopEtas,
       etaToChildStop: childStopEta,
       todayCheckin

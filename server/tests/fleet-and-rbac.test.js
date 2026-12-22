@@ -1,3 +1,4 @@
+import * as passkeys from '../src/services/passkey.service.js';
 import request from 'supertest';
 import { describe, expect, it, vi } from 'vitest';
 import { loginWithFirebase } from './firebase-auth-helpers.js';
@@ -77,6 +78,11 @@ describe('Fleet, Trips, Parent Scoping, and RBAC', () => {
       .set('Authorization', `Bearer ${claire.token}`);
     expect(claireOverview.status).toBe(200);
     expect(claireOverview.body.data.children).toHaveLength(2);
+    for (const child of claireOverview.body.data.children) {
+      expect(child.activeTrip).toBeTruthy();
+      expect(child.activeTrip).not.toHaveProperty('studentCheckins');
+      expect(child.bus.busNumber).toBe('SR-101');
+    }
     expect(claireOverview.body.data.children.map((c) => c.student.fullName)).toEqual([
       'Aarohi Patil',
       'Vihaan Patil'
@@ -87,6 +93,7 @@ describe('Fleet, Trips, Parent Scoping, and RBAC', () => {
       .set('Authorization', `Bearer ${claire.token}`);
     expect(claireTracking.status).toBe(200);
     expect(claireTracking.body.data.buses).toHaveLength(1);
+    for (const trip of claireTracking.body.data.activeTrips) expect(trip).not.toHaveProperty('studentCheckins');
     expect(claireTracking.body.data.buses[0].busNumber).toBe('SR-101');
 
     // Claire cannot access manager/admin student directory
@@ -128,10 +135,19 @@ describe('Fleet, Trips, Parent Scoping, and RBAC', () => {
       scheduledStartAt: new Date(Date.now() + 60_000),
       studentCheckins: []
     });
+    const unconfirmed = await request(app)
+      .post(`/api/v1/trips/${scheduledTrip._id}/start`)
+      .set('Authorization', `Bearer ${marcus.token}`)
+      .send({ busNumber: marcusTrip.busId.busNumber });
+    expect(unconfirmed.status).toBe(401);
+    expect(unconfirmed.body.error.code).toBe('DRIVER_TRIP_CONFIRMATION_REQUIRED');
+
+    const confirm = vi.spyOn(passkeys, 'verifyTripAction').mockResolvedValueOnce(true).mockResolvedValueOnce(true);
+    const proof = { challengeToken: 'test-device-confirmation', credential: { id: 'test-device' } };
     const wrongBusStart = await request(app)
       .post(`/api/v1/trips/${scheduledTrip._id}/start`)
       .set('Authorization', `Bearer ${marcus.token}`)
-      .send({ busNumber: 'SR-999' });
+      .send({ ...proof, busNumber: 'SR-999' });
     expect(wrongBusStart.status).toBe(400);
     expect(wrongBusStart.body.error.code).toBe('SCAN_ASSIGNED_BUS');
 
@@ -139,7 +155,9 @@ describe('Fleet, Trips, Parent Scoping, and RBAC', () => {
     const startedTrip = await request(app)
       .post(`/api/v1/trips/${scheduledTrip._id}/start`)
       .set('Authorization', `Bearer ${marcus.token}`)
-      .send({ busNumber: correctBusNumber });
+      .send({ ...proof, busNumber: correctBusNumber });
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ action: 'start', tripId: String(scheduledTrip._id) }));
+    confirm.mockRestore();
     expect(startedTrip.status, JSON.stringify(startedTrip.body)).toBe(200);
     expect(startedTrip.body.data.trip.status).toBe('in_progress');
 
@@ -369,6 +387,10 @@ describe('Fleet, Trips, Parent Scoping, and RBAC', () => {
     expect(alerts.status).toBe(200);
     expect(Array.isArray(alerts.body.data.issues)).toBe(true);
     expect(alerts.body.data.idleTimeoutSeconds).toBe(120);
+    expect(alerts.body.data).toMatchObject({
+      moving: expect.any(Number), stopped: expect.any(Number), openIncidents: expect.any(Number)
+    });
+    expect(alerts.body.data.issues.find(issue => issue.type === 'unassigned_students')?.href).toBe('/roster');
     expect(alerts.body.data.issues.map((issue) => issue.type)).toContain('unassigned_students');
     expect(alerts.body.data.issues.map((issue) => issue.type)).toContain('route_overlap');
 

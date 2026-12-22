@@ -8,6 +8,8 @@ const FOCUSABLE_SELECTOR =
 export function Modal({ isOpen, title, subtitle, onClose, children }) {
   const titleId = useId();
   const panelRef = useRef(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   const previousFocusRef = useRef(null);
 
   useEffect(() => {
@@ -29,7 +31,7 @@ export function Modal({ isOpen, title, subtitle, onClose, children }) {
 
     const onKeyDown = (e) => {
       if (e.key === 'Escape') {
-        onClose();
+        closeRef.current();
         return;
       }
       if (e.key === 'Tab' && panel) {
@@ -55,7 +57,7 @@ export function Modal({ isOpen, title, subtitle, onClose, children }) {
         previousFocusRef.current.focus();
       }
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   return (
     <AnimatePresence>

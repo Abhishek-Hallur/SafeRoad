@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Bus, Clock, Gauge, Phone, RefreshCw, UserCheck } from 'lucide-react';
+import { Bus, Clock, Gauge, Phone, RefreshCw } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, getApiErrorMessage } from '../api/client.js';
@@ -9,6 +9,7 @@ import { Card, StatCard } from '../components/Card.jsx';
 import { CorridorAreaChart, StopEtaTelemetryChart } from '../components/TelemetryCharts.jsx';
 import { FleetMap } from '../components/FleetMap.jsx';
 import { EmptyState, ErrorState, LoadingState } from '../components/StateBlocks.jsx';
+import { Select } from '../components/FormFields.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 
 export function TrackingPage() {
@@ -26,7 +27,9 @@ export function TrackingPage() {
   });
 
   const buses = trackingQuery.data?.buses || [];
-  const activeTrips = trackingQuery.data?.activeTrips || [];
+  const activeTrips = [...(trackingQuery.data?.activeTrips || [])].sort((a, b) =>
+    Number(a.status === 'scheduled') - Number(b.status === 'scheduled')
+  );
 
   const enrichedBuses = buses.map((b) => {
     const trip = activeTrips.find((t) => String(t.busId?._id || t.busId) === String(b._id));
@@ -51,9 +54,7 @@ export function TrackingPage() {
     enrichedBuses[0] ||
     null;
 
-  const activeTripForBus = activeTrips.find(
-    (t) => String(t.busId?._id || t.busId) === String(activeBus?._id)
-  );
+  const activeTripForBus = activeBus?.activeTrip;
 
   const tripDetailQuery = useQuery({
     queryKey: ['trip', activeTripForBus?._id],
@@ -94,6 +95,62 @@ export function TrackingPage() {
   const activeSpeed = speedReading == null ? null : Math.round(speedReading);
   const approachingStop = stopEtas.find((s) => s.status === 'approaching') || null;
   const passedStops = stopEtas.filter((s) => s.status === 'passed').length;
+
+  if (['admin', 'manager'].includes(user.role)) {
+    if (!activeBus) return <EmptyState title="No buses yet" description="Add a bus to start tracking."
+      action={<Link to="/buses?add=1" className="btn btn-primary">Add bus</Link>} />;
+    const driver = activeBus.driverId;
+    const signal = activeBus.lastSignalAt;
+    const offline = activeBus.telemetryStatus === 'offline' || trackingQuery.isError;
+    const onTrip = activeTripForBus && activeTripForBus.status !== 'scheduled';
+    const state = activeBus.status === 'maintenance' ? 'In maintenance' : offline ? 'No signal' :
+      activeBus.isDelayed ? 'Delayed' : onTrip ? 'On trip' : activeBus.telemetryStatus === 'idle' ? 'Stopped' : 'Moving';
+    return <div className="page-stack">
+      {trackingQuery.isError && <div className="alert alert-warning" role="status">Connection lost. Trying again…</div>}
+      <div className="school-tracking">
+        <section className="school-panel school-fields">
+          <h1 className="page-title">Live bus map</h1>
+          <Select aria-label="Choose a bus" value={activeBus._id} onChange={event => setSelectedBusId(event.target.value)}>
+            {enrichedBuses.map(bus => <option key={bus._id} value={bus._id}>
+              Bus {bus.busNumber}{bus.assignedRouteId?.name && ' · ' + bus.assignedRouteId.name}
+            </option>)}
+          </Select>
+          <strong className={offline ? 'problem-icon' : 'review-icon'}>{state}</strong>
+          <div>{driver?.name || 'No driver assigned'}
+            <small>{signal ? 'Last signal ' + new Date(signal).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'medium' }) : 'Waiting for first location'}</small>
+          </div>
+          {onTrip && <div><strong>Next stop</strong>
+            <small>{tripDetailQuery.isError ? 'Cannot load stops' : approachingStop ?
+              approachingStop.name + (!offline && approachingStop.etaMinutes != null ? ' · ' + approachingStop.etaMinutes + ' min' : '') :
+              passedStops && passedStops === stopEtas.length ? 'All stops passed' : 'Waiting for an update'}</small>
+          </div>}
+          {driver?.phone && <a className="btn btn-primary" href={'tel:' + driver.phone}><Phone size={18} /> Call driver</a>}
+          {activeTripForBus && <Link className="inline-action-link" to={'/trips/' + activeTripForBus._id}>View trip</Link>}
+        </section>
+        <div className="school-panel school-map">
+          <FleetMap buses={enrichedBuses} route={selectedRoute} stopEtas={stopEtas} showLegend={false}
+            selectedBusId={activeBus._id} height="clamp(375px, 65vh, 680px)" onSelectBus={bus => setSelectedBusId(bus._id)} />
+        </div>
+      </div>
+      <details className="school-panel school-details">
+        <summary>All buses and stop times</summary>
+        <div className="school-buttons">
+          {['all', 'active', 'offline', 'delayed'].map(filter => <Button key={filter}
+            variant={filter === statusFilter ? 'primary' : 'secondary'} onClick={() => setStatusFilter(filter)}>
+            {filter === 'offline' ? 'No signal' : filter.charAt(0).toUpperCase() + filter.slice(1)}
+          </Button>)}
+        </div>
+        {filteredBuses.length === 0 && <p>No buses match this filter.</p>}
+        {filteredBuses.map(bus => <button key={bus._id} className="school-line" onClick={() => setSelectedBusId(bus._id)}>
+          Bus {bus.busNumber} · {bus.telemetryStatus} {bus.isDelayed && ' · Delayed'}
+        </button>)}
+        {stopEtas.length > 0 && <h2>Bus {activeBus.busNumber}</h2>}
+        {stopEtas.map(stop => <div className="school-line" key={stop.stopId}>{stop.name}
+          <StopEtaBadge status={stop.status} etaMinutes={offline ? null : stop.etaMinutes} />
+        </div>)}
+      </details>
+    </div>;
+  }
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>

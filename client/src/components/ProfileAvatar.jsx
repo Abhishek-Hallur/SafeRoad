@@ -198,12 +198,13 @@ export function ProfileAvatar({
             {user?.name || 'SafeRoad Member'}
           </div>
           <p style={{ margin: '2px 0 10px', fontSize: 'var(--text-caption)', color: 'var(--text-muted)' }}>
-            JPEG, PNG, or WebP up to 2 MB. Hover to preview zoom and border highlight.
+            Choose a JPG, PNG or WebP photo up to 2 MB.
           </p>
 
           <input
             ref={fileInputRef}
             id={inputId}
+            aria-label="Profile photo"
             type="file"
             accept="image/jpeg,image/png,image/webp"
             onChange={handleFileChange}

@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Clock, MapPin, Plus, QrCode, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, getApiErrorMessage, resolveAssetUrl } from '../api/client.js';
-import { Badge, StopEtaBadge } from '../components/Badge.jsx';
+import { Badge } from '../components/Badge.jsx';
 import { Button } from '../components/Button.jsx';
 import { Card } from '../components/Card.jsx';
 import { ChangePasswordCard } from '../components/ChangePasswordCard.jsx';
@@ -16,6 +16,20 @@ import { ProfileAvatar } from '../components/ProfileAvatar.jsx';
 import { EmptyState, ErrorState, LoadingState, SuccessBanner } from '../components/StateBlocks.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 
+const boardingLabels = { pending: 'Waiting', checked_in: 'At pickup', picked_up: 'On bus', dropped_off: 'Got off', absent: 'Absent' };
+const nextStatus = { pending: 'checked_in', checked_in: 'picked_up', picked_up: 'dropped_off' };
+
+function driverAssignment(data) {
+  const trips = data?.activeTrips || [];
+  const current = trips.find(t => ['in_progress', 'delayed'].includes(t.status));
+  const scheduled = trips.filter(t => t.status === 'scheduled')
+    .sort((a,b) => new Date(a.scheduledStartAt) - new Date(b.scheduledStartAt));
+  const trip = current || scheduled[0];
+  const bus = trip ? data.buses?.find(b => String(b._id) === String(trip.busId?._id || trip.busId)) ||
+    (trip.busId?.busNumber ? trip.busId : null) : data?.buses?.[0];
+  return { bus, trip };
+}
+
 export function DriverNavigationScreen() {
   const queryClient = useQueryClient();
   const [banner, setBanner] = useState('');
@@ -25,7 +39,7 @@ export function DriverNavigationScreen() {
   const [delayMinutes, setDelayMinutes] = useState(10);
   const [delayReason, setDelayReason] = useState('');
   const [busScanOpen, setBusScanOpen] = useState(false);
-  const [busScanConfirmed, setBusScanConfirmed] = useState(false);
+  const [checkedBus, setCheckedBus] = useState(null);
 
   const trackingQuery = useQuery({
     queryKey: ['driver', 'live'],
@@ -33,13 +47,32 @@ export function DriverNavigationScreen() {
     refetchInterval: 4000
   });
 
-  const bus = trackingQuery.data?.buses?.[0] || null;
-  const activeTrip = trackingQuery.data?.activeTrips?.[0] || null;
-  useEffect(() => setBusScanConfirmed(false), [activeTrip?._id, bus?._id]);
-  const confirmAssignedBus = useCallback(() => {
-    setBusScanConfirmed(true);
+  const { bus, trip: activeTrip } = driverAssignment(trackingQuery.data);
+  const [mapOpen, setMapOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const [change, setChange] = useState(null);
+  const [finishOpen, setFinishOpen] = useState(false);
+  const busScanConfirmed = !!checkedBus && checkedBus.tripId === activeTrip?._id &&
+    checkedBus.busId === bus?._id && checkedBus.number === bus?.busNumber;
+  const scheduled = activeTrip?.status === 'scheduled';
+  const devices = useQuery({
+    queryKey: ['driver', 'passkeys'],
+    queryFn: async () => (await api.get('/auth/passkeys')).data.data,
+    enabled: scheduled
+  });
+  useEffect(() => {
+    setCheckedBus(null);
     setBusScanOpen(false);
-  }, []);
+    setDelayModalOpen(false);
+    setFinishOpen(false);
+    setChange(null);
+    setActionError('');
+    setSearch('');
+  }, [activeTrip?._id, bus?._id, bus?.busNumber, scheduled]);
+  const confirmAssignedBus = useCallback(() => {
+    setCheckedBus({ tripId: activeTrip?._id, busId: bus?._id, number: bus?.busNumber });
+    setBusScanOpen(false);
+  }, [activeTrip?._id, bus?._id, bus?.busNumber]);
   const [gpsState, setGpsState] = useState({ status: 'idle', message: 'Location sharing starts when you start a route.' });
   const locationRequestInFlight = useRef(false);
 
@@ -65,6 +98,10 @@ export function DriverNavigationScreen() {
       locationRequestInFlight.current = true;
       navigator.geolocation.getCurrentPosition(
         async (position) => {
+          if (!mounted) {
+            locationRequestInFlight.current = false;
+            return;
+          }
           const coords = position.coords;
           try {
             await api.patch(`/trips/${activeTrip._id}/location`, {
@@ -110,20 +147,23 @@ export function DriverNavigationScreen() {
   });
 
   const tripAction = useMutation({
-    mutationFn: async ({ action, busNumber }) => {
-      const optionsResponse = await api.post('/auth/passkeys/trip/options', { tripId: activeTrip._id, action });
+    mutationFn: async ({ action, busNumber, tripId }) => {
+      const optionsResponse = await api.post('/auth/passkeys/trip/options', { tripId, action });
       const { options, challengeToken } = optionsResponse.data.data;
       const credential = await startAuthentication({ optionsJSON: options });
-      return api.post(`/trips/${activeTrip._id}/${action}`, {
+      return api.post(`/trips/${tripId}/${action}`, {
         ...(busNumber ? { busNumber } : {}),
         challengeToken,
         credential
       });
     },
-    onSuccess: (_, variables) => {
+    onSuccess: async (_, variables) => {
       setActionError('');
-      queryClient.invalidateQueries({ queryKey: ['driver', 'live'] });
-      queryClient.invalidateQueries({ queryKey: ['trip', activeTrip?._id] });
+      setFinishOpen(false);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['driver', 'live'] }),
+        queryClient.invalidateQueries({ queryKey: ['trip', variables.tripId] })
+      ]);
       if (variables.action === 'start') setBanner('Checked in. Your route has started.');
       if (variables.action === 'complete') setBanner('Checked out. Your route is finished.');
     },
@@ -133,8 +173,7 @@ export function DriverNavigationScreen() {
   });
 
   const delayMutation = useMutation({
-    mutationFn: async (e) => {
-      e.preventDefault();
+    mutationFn: async () => {
       return api.patch(`/trips/${activeTrip._id}/delay`, {
         delayMinutes: Number(delayMinutes),
         delayReason
@@ -144,7 +183,7 @@ export function DriverNavigationScreen() {
       setActionError('');
       setDelayModalOpen(false);
       setDelayReason('');
-      setBanner('Delay flagged and parents notified.');
+      setBanner('Delay sent to parents and school.');
       queryClient.invalidateQueries({ queryKey: ['driver', 'live'] });
       queryClient.invalidateQueries({ queryKey: ['trip', activeTrip?._id] });
     },
@@ -152,12 +191,14 @@ export function DriverNavigationScreen() {
   });
 
   const checkinMutation = useMutation({
-    mutationFn: async ({ studentId, status }) =>
-      api.patch(`/trips/${activeTrip._id}/checkins/${studentId}`, { status }),
-    onSuccess: () => {
+    mutationFn: async ({ studentId, status, tripId }) =>
+      api.patch(`/trips/${tripId}/checkins/${studentId}`, { status }),
+    onSuccess: async (response, variables) => {
       setActionError('');
-      setBanner('Student boarding status updated.');
-      queryClient.invalidateQueries({ queryKey: ['trip', activeTrip?._id] });
+      setChange(null);
+      const key = ['trip', variables.tripId];
+      await queryClient.cancelQueries({ queryKey: key });
+      queryClient.setQueryData(key, response.data.data);
     },
     onError: (err) => setActionError(getApiErrorMessage(err, 'Could not update check-in'))
   });
@@ -188,12 +229,12 @@ export function DriverNavigationScreen() {
     return <ErrorState message={getApiErrorMessage(trackingQuery.error)} onRetry={() => trackingQuery.refetch()} />;
   }
 
-  const route = tripDetailQuery.data?.trip?.routeId || bus?.assignedRouteId || null;
+  const route = tripDetailQuery.data?.trip?.routeId || activeTrip?.routeId || bus?.assignedRouteId || null;
   const stopEtas = tripDetailQuery.data?.stopEtas || [];
   const nextStop =
     stopEtas.find((s) => s.status === 'approaching') ||
     stopEtas.find((s) => s.status === 'upcoming') ||
-    route?.stops?.[0] ||
+    (!stopEtas.length && route?.stops?.[0]) ||
     null;
   const studentCheckins = tripDetailQuery.data?.trip?.studentCheckins || [];
   const totalStudents = studentCheckins.length;
@@ -220,256 +261,131 @@ export function DriverNavigationScreen() {
       lat: location.lat,
       lng: location.lng,
       status: entry.status,
-      statusLabel: entry.status === 'pending' ? 'Not checked in' : entry.status.replace(/_/g, ' ')
+      statusLabel: boardingLabels[entry.status] || 'Waiting'
     } : null;
   }).filter(Boolean);
 
+  const needsSetup = scheduled && devices.data?.length === 0;
+  const filtered = studentCheckins.filter(({ studentId }) =>
+    (studentId?.fullName || '').toLowerCase().includes(search.trim().toLowerCase()));
+  const mark = (studentId, status) => checkinMutation.mutate({ tripId: activeTrip._id, studentId, status });
+  const error = actionError && <ErrorState title="Please try again" message={actionError} />;
+  function closeDialog() { setActionError(''); setChange(null); setFinishOpen(false); }
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <div className="screen-header" style={{ marginBottom: 0 }}>
-        <div>
-          <h1 className="screen-title">My bus</h1>
-          <p className="screen-subtitle">
-            {route ? `${route.name} (${route.code})` : 'No route assigned'}
-            {bus ? ` · Bus ${bus.busNumber}` : ''}
-          </p>
-        </div>
-        {activeTrip ? <Badge status={activeTrip.status} /> : null}
-      </div>
-
+    <div className="school-home ride-home">
       <SuccessBanner message={banner} onDismiss={() => setBanner('')} />
-      {actionError ? <ErrorState title="Navigation error" message={actionError} /> : null}
-      {tripDetailQuery.isError ? (
-        <ErrorState
-          title="Trip details could not be refreshed"
-          message={getApiErrorMessage(tripDetailQuery.error)}
-          onRetry={() => tripDetailQuery.refetch()}
-        />
-      ) : null}
-
-      {!bus && !activeTrip ? (
-        <EmptyState
-            title="No bus trip is assigned"
-            description="Please call the school transport office for your bus and trip details."
-        />
-      ) : (
-        <>
-          <Card style={{ display: 'flex', alignItems: 'center', gap: 10 }} role="status" aria-live="polite">
-            <MapPin size={18} color={gpsState.status === 'live' ? 'var(--emerald-ink)' : gpsState.status === 'error' ? 'var(--danger-ink)' : 'var(--text-muted)'} aria-hidden="true" />
-            <div>
-              <strong style={{ display: 'block', fontSize: '0.9rem' }}>
-                {gpsState.status === 'live' ? 'Phone location is sharing' : gpsState.status === 'error' ? 'Phone location needs attention' : 'Phone location status'}
-              </strong>
-              <span style={{ color: 'var(--text-secondary)', fontSize: '0.82rem' }}>{gpsState.message}</span>
+      {!change && !finishOpen && !delayModalOpen && !addStudentsOpen && error}
+      {!bus && !activeTrip ? <EmptyState title="No bus assigned yet"
+        description="Ask the school office for your bus and trip time." /> :
+        <section className={canUpdateBoarding ? 'school-panel ride-brief' : 'welcome'}>
+          <div>
+            <strong>{bus ? 'Bus ' + bus.busNumber : 'My bus'}{route?.name && ' · ' + route.name}</strong>
+            <h1>{!activeTrip ? 'No trip right now' : scheduled ?
+              (needsSetup ? 'Set up your phone' : busScanConfirmed ? 'Bus confirmed' : 'Check your bus') :
+              (nextStop ? 'Next stop · ' + nextStop.name : 'Last stop reached')}</h1>
+            {!activeTrip && <p>Your next trip will appear here when the school adds it.</p>}
+            {scheduled && <p>{activeTrip.scheduledStartAt && new Date(activeTrip.scheduledStartAt).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' })}</p>}
+            {scheduled && !needsSetup && (busScanConfirmed ?
+              <Button size="lg" loading={tripAction.isPending} onClick={() => tripAction.mutate({ action: 'start', tripId: activeTrip._id, busNumber: bus.busNumber })}>
+                Check in &amp; start trip
+              </Button> :
+              <Button size="lg" disabled={!bus?.busNumber || devices.isLoading || devices.isError} onClick={() => setBusScanOpen(true)}>
+                <QrCode size={21} />Scan bus sticker
+              </Button>)}
+            {canUpdateBoarding && <p>{[nextStop?.address, nextStop?.etaMinutes != null && 'About ' + nextStop.etaMinutes + ' min',
+              activeTrip.status === 'delayed' && 'Running late'].filter(Boolean).join(' · ')}</p>}
+          </div>
+        </section>}
+      {scheduled && (needsSetup ? <DriverPasskeyCard /> : devices.isError ?
+        <ErrorState title="Could not check your phone" message={getApiErrorMessage(devices.error)} onRetry={() => devices.refetch()} /> :
+        <small>{busScanConfirmed ? 'Confirm with your face, fingerprint or phone PIN. Allow location when asked.' : 'Scan the code inside your bus or type the number on the sticker.'}</small>)}
+      {canUpdateBoarding && <div className="school-panel school-line ride-tools">
+        <div><strong>{gpsState.status === 'live' ? 'Location sharing is on' : 'Bus location'}</strong>
+          <small role={gpsState.status === 'error' ? 'alert' : undefined}>{gpsState.message}</small>
+        </div>
+        <Button variant="secondary" onClick={() => setDelayModalOpen(true)}><Clock size={18} />Bus is late</Button>
+        <Button variant="secondary" onClick={() => setFinishOpen(true)}>Finish trip</Button>
+        <small>Keep this page open to share location. Use your phone only when parked.</small>
+      </div>}
+      {route && <details className="school-panel ride-details" onToggle={e => setMapOpen(e.currentTarget.open)}>
+        <summary><MapPin size={20} />View map and stops</summary>
+        {mapOpen && <>
+          <FleetMap showLegend={false} buses={canUpdateBoarding && bus ? [{ ...bus, isDelayed: activeTrip.status === 'delayed' }] : []}
+            route={route} studentLocations={studentLocations} stopEtas={stopEtas}
+            highlightStopIds={nextStop ? [String(nextStop.stopId || nextStop._id)] : []} height="320px" />
+          {route.stops?.map(stop => {
+            const eta = stopEtas.find(item => String(item.stopId) === String(stop._id));
+            return <div className="school-line" key={stop._id}><strong>{stop.order}. {stop.name}</strong>
+              <small>{stop.address}</small>
+              {eta?.status === 'passed' ? 'Passed' : eta?.etaMinutes != null && eta.etaMinutes + ' min'}
+            </div>;
+          })}
+        </>}
+      </details>}
+      {tripDetailQuery.isLoading ? <LoadingState rows={2} label="Getting names" /> : tripDetailQuery.isError ?
+        <ErrorState title="Could not get student names" message={getApiErrorMessage(tripDetailQuery.error)} onRetry={() => tripDetailQuery.refetch()} /> :
+        activeTrip && <section className="school-panel ride-list">
+          <div className="school-line">
+            <div><h2>Students ({totalStudents})</h2>
+              {canUpdateBoarding && <small aria-live="polite">{onBusCount} on bus · {checkedInCount} at pickup · {remainingCount} waiting · {absentCount} absent · {totalStudents - onBusCount - checkedInCount - remainingCount - absentCount} got off</small>}
             </div>
-          </Card>
-          {/* Next Stop Card */}
-          <Card tone="primary" className="card-hero" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
-              <div>
-                <div style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--primary-ink)' }}>Next stop</div>
-                <div
-                  style={{
-                    fontSize: '1.5rem',
-                    fontWeight: 700,
-                    lineHeight: 1.2,
-                    letterSpacing: '-0.02em',
-                    color: 'var(--text-primary)',
-                    marginTop: 4
-                  }}
-                >
-                  {nextStop ? `#${nextStop.order} · ${nextStop.name}` : 'All stops completed'}
-                </div>
-                {nextStop?.address ? (
-                  <div style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginTop: 4 }}>
-                    {nextStop.address}
-                  </div>
-                ) : null}
+            {scheduled && <Button variant="secondary" onClick={() => setAddStudentsOpen(true)}><Plus size={18} />Add student</Button>}
+          </div>
+          {(totalStudents > 6 || search) && <div className="school-line"><Input type="search" label="Find a student" placeholder="Type a name" value={search} onChange={e => setSearch(e.target.value)} /></div>}
+          {!filtered.length && <div className="school-line">{search ? 'No match. Try another name.' : 'No students on this trip yet.'}</div>}
+          {filtered.map((entry, index) => {
+            const st = entry.studentId;
+            const id = st?._id || st;
+            const drop = route?.direction === 'afternoon_dropoff';
+            const point = drop ? st?.dropoffLocation || st?.pickupLocation : st?.pickupLocation || st?.dropoffLocation;
+            const stopId = entry.stopId || (drop ? st?.dropoffStopId || st?.pickupStopId : st?.pickupStopId || st?.dropoffStopId);
+            const stop = route?.stops?.find(item => String(item._id) === String(stopId));
+            const next = nextStatus[entry.status];
+            return <div className="school-line ride-student" key={id || index}>
+              <div><strong>{st?.fullName || 'Name unavailable'}{st?.grade && ' · ' + st.grade}</strong>
+                <small>{point?.address || stop?.name || stop?.address || 'Stop not set'}</small>
+                {canUpdateBoarding && <b>{boardingLabels[entry.status]}</b>}
               </div>
-
-              {nextStop?.etaMinutes !== undefined ? (
-                <div
-                  className="mono"
-                  style={{ fontSize: '1.25rem', fontWeight: 600, lineHeight: 1.2, color: 'var(--primary-ink)', textAlign: 'right' }}
-                >
-                  {nextStop.etaMinutes} min away
-                </div>
-              ) : null}
-            </div>
-
-            {activeTrip ? (
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                {activeTrip.status === 'scheduled' ? (
-                  <>
-                    <Button size="lg" variant={busScanConfirmed ? 'secondary' : 'primary'} onClick={() => setBusScanOpen(true)}>
-                      <QrCode size={17} aria-hidden="true" /> {busScanConfirmed ? 'Bus checked' : 'Scan bus sticker'}
-                    </Button>
-                    <Button size="lg" loading={tripAction.isPending} disabled={!busScanConfirmed} onClick={() => tripAction.mutate({ action: 'start', busNumber: bus?.busNumber })}>
-                    Check in & start trip
-                    </Button>
-                  </>
-                ) : null}
-                {['in_progress', 'delayed'].includes(activeTrip.status) ? (
-                  <>
-                    <Button
-                      size="lg"
-                      variant="secondary"
-                      loading={tripAction.isPending}
-                      onClick={() => tripAction.mutate({ action: 'complete' })}
-                    >
-                      Check out & finish trip
-                    </Button>
-                    <Button
-                      size="lg"
-                      variant="danger"
-                      onClick={() => setDelayModalOpen(true)}
-                    >
-                      <Clock size={16} aria-hidden="true" />
-                      <span>Tell school: bus is late</span>
-                    </Button>
-                  </>
-                ) : null}
-                {['scheduled', 'in_progress', 'delayed'].includes(activeTrip.status) ? (
-                  <span style={{ width: '100%', color: 'var(--text-muted)', fontSize: 'var(--text-caption)' }}>
-                    Face, fingerprint, or your phone PIN is checked when you start and finish the trip.
-                  </span>
-                ) : null}
-              </div>
-            ) : null}
-          </Card>
-
-          <Card style={{ padding: 12 }}>
-            <FleetMap
-              buses={bus ? [{ ...bus, isDelayed: activeTrip?.status === 'delayed' }] : []}
-              route={route}
-              studentLocations={studentLocations}
-              stopEtas={stopEtas}
-              highlightStopIds={nextStop?.stopId ? [String(nextStop.stopId)] : []}
-              height="320px"
-            />
-          </Card>
-
-          <Card>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
-              <div>
-                <h2 style={{ margin: 0 }}>Students on this trip</h2>
-                <p style={{ margin: '4px 0 0', color: 'var(--text-secondary)', fontSize: 'var(--text-caption)' }}>
-                  {totalStudents} students · {onBusCount} on bus · {checkedInCount} at pickup · {remainingCount} not checked in
-                </p>
-              </div>
-              {activeTrip?.status === 'scheduled' ? (
-                <Button size="sm" variant="secondary" onClick={() => setAddStudentsOpen(true)}>
-                  <Plus size={16} aria-hidden="true" /> Add student
+              {id && <div className="school-buttons" role="group" aria-label={'Update ' + (st?.fullName || 'student')}>
+                {canUpdateBoarding && next && <Button disabled={checkinMutation.isPending}
+                  aria-label={boardingLabels[next] + ' for ' + st?.fullName} onClick={() => mark(id, next)}>{boardingLabels[next]}</Button>}
+                <Button variant="secondary" disabled={checkinMutation.isPending || rosterMutation.isPending}
+                  onClick={() => { setActionError(''); setChange({ id, name: st?.fullName, status: entry.status }); }}>
+                  {scheduled ? <><Trash2 size={16} />Remove</> : 'Change'}
                 </Button>
-              ) : null}
-            </div>
-            {studentCheckins.length ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                {studentCheckins.map((entry) => {
-                  const st = entry.studentId;
-                  const studentId = st?._id || entry.studentId;
-                  const pointStopId = entry.stopId || (route?.direction === 'afternoon_dropoff'
-                    ? st?.dropoffStopId || st?.pickupStopId
-                    : st?.pickupStopId || st?.dropoffStopId);
-                  const pointStop = route?.stops?.find((item) => String(item._id) === String(pointStopId));
-                  const personalPoint = route?.direction === 'afternoon_dropoff'
-                    ? st?.dropoffLocation || st?.pickupLocation
-                    : st?.pickupLocation || st?.dropoffLocation;
-                  const pickupLabel = personalPoint?.address || pointStop?.address || pointStop?.name || 'No pickup point on file';
-                  return (
-                    <div
-                      key={String(studentId)}
-                      style={{
-                        padding: 12,
-                        borderRadius: 'var(--radius-control)',
-                        backgroundColor: 'var(--bg-low)',
-                        border: 'var(--border-hairline)',
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        flexWrap: 'wrap',
-                        gap: 10
-                      }}
-                    >
-                      <div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                          <span style={{ fontWeight: 600 }}>{st?.fullName || 'Student'}</span>
-                          {st?.grade ? (
-                            <span className="mono" style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                              {st.grade}
-                            </span>
-                          ) : null}
-                          <Badge status={entry.status} />
-                        </div>
-                        <div style={{ marginTop: 4, color: 'var(--text-secondary)', fontSize: 'var(--text-caption)' }}>
-                          Pickup place: {pickupLabel}
-                        </div>
-                      </div>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                        {canUpdateBoarding ? (
-                          <>
-                            <Button size="sm" variant={entry.status === 'checked_in' ? 'primary' : 'secondary'} disabled={checkinMutation.isPending} onClick={() => checkinMutation.mutate({ studentId, status: 'checked_in' })}>At pickup</Button>
-                            <Button size="sm" variant={entry.status === 'picked_up' ? 'primary' : 'secondary'} disabled={checkinMutation.isPending} onClick={() => checkinMutation.mutate({ studentId, status: 'picked_up' })}>On bus</Button>
-                            <Button size="sm" variant={entry.status === 'dropped_off' ? 'primary' : 'ghost'} disabled={checkinMutation.isPending} onClick={() => checkinMutation.mutate({ studentId, status: 'dropped_off' })}>Got off</Button>
-                            <Button size="sm" variant={entry.status === 'absent' ? 'danger' : 'ghost'} disabled={checkinMutation.isPending} onClick={() => checkinMutation.mutate({ studentId, status: 'absent' })}>Absent</Button>
-                          </>
-                        ) : null}
-                        {activeTrip?.status === 'scheduled' ? (
-                          <Button size="sm" variant="ghost" aria-label={`Remove ${st?.fullName || 'student'} from this trip list`} disabled={rosterMutation.isPending} onClick={() => rosterMutation.mutate({ studentId, remove: true })}>
-                            <Trash2 size={15} aria-hidden="true" /> Remove from trip
-                          </Button>
-                        ) : null}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <EmptyState title="No students on this trip" description="Ask the transport office to assign students to this route or add eligible students before the trip starts." />
-            )}
-          </Card>
-
-          {route?.stops?.length ? (
-            <Card>
-              <h2 style={{ margin: '0 0 12px' }}>Stops on this trip</h2>
-              <div className="stop-timeline">
-                {route.stops.map((stop) => {
-                  const eta = stopEtas.find((s) => String(s.stopId) === String(stop._id));
-                  const isNext = nextStop && String(nextStop.stopId || nextStop._id) === String(stop._id);
-                  return (
-                    <div key={stop._id} className={`stop-timeline-item ${isNext ? 'is-highlighted' : ''}`}>
-                      <div>
-                        <span className="mono" style={{ fontWeight: 600, marginRight: 8 }}>#{stop.order}</span>
-                        <span style={{ fontWeight: 500 }}>{stop.name}</span>
-                        {stop.address ? (
-                          <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>{stop.address}</div>
-                        ) : null}
-                      </div>
-                      {eta ? (
-                        <StopEtaBadge status={eta.status} etaMinutes={eta.etaMinutes} />
-                      ) : (
-                        <Badge tone="soft">+{stop.scheduledOffsetMinutes}m</Badge>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </Card>
-          ) : null}
-          {activeTrip?.status === 'scheduled' && !busScanConfirmed ? (
-            <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: 'var(--text-caption)' }}>
-              First check the QR code inside bus {bus?.busNumber || 'assigned to you'}. Then you can start the route.
-            </p>
-          ) : null}
-        </>
-      )}
-
+              </div>}
+            </div>;
+          })}
+        </section>}
+      <Modal isOpen={!!change} title={change?.name || 'Student'} onClose={closeDialog}>
+        {error}
+        {scheduled ? <>
+          <p>Remove this student from this trip only?</p>
+          <div className="school-buttons">
+            <Button variant="secondary" onClick={closeDialog}>Cancel</Button>
+            <Button variant="danger" loading={rosterMutation.isPending} onClick={() => rosterMutation.mutate({ studentId: change.id, remove: true }, { onSuccess: closeDialog })}>Remove from trip</Button>
+          </div>
+        </> : <div className="ride-options">
+          {Object.entries(boardingLabels).map(([status, label]) => <Button key={status} variant={change?.status === status ? 'primary' : 'secondary'}
+            disabled={change?.status === status || checkinMutation.isPending} onClick={() => mark(change.id, status)}>{label}</Button>)}
+        </div>}
+      </Modal>
+      <Modal isOpen={finishOpen} title="Have you reached the last stop?" onClose={closeDialog}>
+        {error}
+        <p>{onBusCount ? onBusCount + ' still marked on the bus. Check the student list before you finish.' : 'Check that everyone has got off. Then confirm on your phone.'}</p>
+        <div className="school-buttons">
+          <Button variant="secondary" onClick={closeDialog}>Go back</Button>
+          <Button disabled={!canUpdateBoarding || tripDetailQuery.isError || tripDetailQuery.isLoading || checkinMutation.isPending} loading={tripAction.isPending} onClick={() => tripAction.mutate({ action: 'complete', tripId: activeTrip._id })}>Check out &amp; finish trip</Button>
+        </div>
+      </Modal>
       <Modal
         isOpen={addStudentsOpen}
         title="Add a student to this trip"
         subtitle="You can add students already assigned to this route. This will not create a school record."
-        onClose={() => setAddStudentsOpen(false)}
+        onClose={() => { setActionError(''); setAddStudentsOpen(false); }}
       >
+        {error}
         {eligibleStudentsQuery.isLoading ? <LoadingState rows={3} label="Loading eligible students" /> : null}
         {eligibleStudentsQuery.isError ? <ErrorState title="Could not load students" message={getApiErrorMessage(eligibleStudentsQuery.error)} onRetry={() => eligibleStudentsQuery.refetch()} /> : null}
         {!eligibleStudentsQuery.isLoading && !eligibleStudentsQuery.isError && eligibleStudentsQuery.data?.length === 0 ? (
@@ -496,13 +412,14 @@ export function DriverNavigationScreen() {
 
       <Modal
         isOpen={delayModalOpen}
-        title="Flag trip delay"
+        title="Bus is late"
         subtitle="Parents on this route and school admins will be notified immediately."
-        onClose={() => setDelayModalOpen(false)}
+        onClose={() => { setActionError(''); setDelayModalOpen(false); }}
       >
-        <form onSubmit={delayMutation.mutate} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {error}
+        <form onSubmit={e => { e.preventDefault(); delayMutation.mutate(); }} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <Input
-            label="Estimated delay (minutes)"
+            label="How many minutes late?"
             type="number"
             min={1}
             max={180}
@@ -511,8 +428,8 @@ export function DriverNavigationScreen() {
             onChange={(e) => setDelayMinutes(e.target.value)}
           />
           <Textarea
-            label="Delay reason"
-            placeholder="e.g. Heavy traffic near Pine & 6th Ave"
+            label="Why is the bus late?" minLength={3} maxLength={240}
+            placeholder="Heavy traffic near the market"
             rows={3}
             required
             value={delayReason}
@@ -523,7 +440,7 @@ export function DriverNavigationScreen() {
               Cancel
             </Button>
             <Button type="submit" variant="danger" loading={delayMutation.isPending}>
-              Send delay alert
+              Tell parents and school
             </Button>
           </div>
         </form>
@@ -534,11 +451,11 @@ export function DriverNavigationScreen() {
 
 export function DriverIssuesScreen() {
   const queryClient = useQueryClient();
-  const [title, setTitle] = useState('');
   const [severity, setSeverity] = useState('medium');
   const [category, setCategory] = useState('delay');
   const [locationLabel, setLocationLabel] = useState('');
   const [description, setDescription] = useState('');
+  const [photoKey, setPhotoKey] = useState(0);
   const [attachment, setAttachment] = useState(null);
   const [banner, setBanner] = useState('');
   const [formError, setFormError] = useState('');
@@ -552,15 +469,14 @@ export function DriverIssuesScreen() {
     queryKey: ['driver', 'live'],
     queryFn: async () => (await api.get('/tracking/live')).data.data
   });
-  const busId = trackingQuery.data?.buses?.[0]?._id;
+  const busId = driverAssignment(trackingQuery.data).bus?._id;
 
   const submitMutation = useMutation({
-    mutationFn: async (e) => {
-      e.preventDefault();
+    mutationFn: async () => {
       setFormError('');
       setBanner('');
       const fd = new FormData();
-      fd.append('title', title);
+      fd.append('title', description.trim().replace(/\s+/g, ' ').slice(0, 100));
       fd.append('severity', severity);
       fd.append('category', category);
       fd.append('description', description);
@@ -572,11 +488,11 @@ export function DriverIssuesScreen() {
       });
     },
     onSuccess: () => {
-      setTitle('');
       setLocationLabel('');
       setDescription('');
       setAttachment(null);
-      setBanner('Issue reported to the school admin.');
+      setPhotoKey(previous => previous + 1);
+      setBanner('Message sent to school.');
       queryClient.invalidateQueries({ queryKey: ['driver', 'issues'] });
     },
     onError: (err) => setFormError(getApiErrorMessage(err, 'Could not report issue'))
@@ -588,8 +504,7 @@ export function DriverIssuesScreen() {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div className="screen-header" style={{ marginBottom: 0 }}>
         <div>
-          <h1 className="screen-title">Issues</h1>
-          <p className="screen-subtitle">Report a vehicle, route, or delay problem to the school admin</p>
+          <h1 className="screen-title">Get help</h1>
         </div>
       </div>
 
@@ -597,24 +512,17 @@ export function DriverIssuesScreen() {
       {formError ? <ErrorState title="Could not send report" message={formError} /> : null}
 
       <Card>
-        <h2 style={{ margin: '0 0 12px' }}>New issue report</h2>
-        <form onSubmit={submitMutation.mutate} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <Input
-            label="Problem summary"
-            placeholder="e.g. Heavy roadwork near Oak & 4th"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            required
-          />
+        <h2 style={{ margin: '0 0 12px' }}>Tell the school</h2>
+        <form onSubmit={event => { event.preventDefault(); submitMutation.mutate(); }} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div className="grid-2">
-            <Select label="Category" value={category} onChange={(e) => setCategory(e.target.value)}>
-              <option value="delay">Traffic / Delay</option>
-              <option value="breakdown">Mechanical / Breakdown</option>
+            <Select label="What is the problem?" value={category} onChange={(e) => setCategory(e.target.value)}>
+              <option value="delay">Bus is late</option>
+              <option value="breakdown">Bus breakdown</option>
               <option value="safety">Safety</option>
               <option value="other">Other</option>
             </Select>
             <div className="field-group">
-              <Select label="Severity" value={severity} onChange={(e) => setSeverity(e.target.value)}>
+              <Select label="How urgent is it?" value={severity} onChange={(e) => setSeverity(e.target.value)}>
                 <option value="low">Low</option>
                 <option value="medium">Medium</option>
                 <option value="high">High</option>
@@ -627,12 +535,12 @@ export function DriverIssuesScreen() {
           </div>
           <Input
             label="Location (optional)"
-            placeholder="e.g. Oak St & 4th Ave"
+            placeholder="Near the railway station"
             value={locationLabel}
             onChange={(e) => setLocationLabel(e.target.value)}
           />
           <Textarea
-            label="Details"
+            label="Tell us what happened" minLength={5} maxLength={1000}
             placeholder="Include stop name, road conditions, or bus details"
             rows={3}
             value={description}
@@ -641,24 +549,24 @@ export function DriverIssuesScreen() {
           />
           <div className="field-group">
             <label htmlFor="driver-issue-photo" className="field-label">
-              Photo attachment (optional)
+              Add a photo (optional)
             </label>
             <input
               id="driver-issue-photo"
-              type="file"
+              key={photoKey} type="file"
               accept="image/jpeg,image/png,image/webp"
               className="field-control"
               onChange={(e) => setAttachment(e.target.files?.[0] || null)}
             />
           </div>
           <Button type="submit" loading={submitMutation.isPending} style={{ alignSelf: 'flex-start' }}>
-            Send report
+            Send to school
           </Button>
         </form>
       </Card>
 
       <Card>
-        <h2 style={{ margin: '0 0 12px' }}>Reported issues</h2>
+        <h2 style={{ margin: '0 0 12px' }}>Your messages</h2>
         {incidentsQuery.isLoading ? (
           <LoadingState rows={2} label="Loading reported issues" />
         ) : incidentsQuery.isError ? (
@@ -668,7 +576,7 @@ export function DriverIssuesScreen() {
             onRetry={() => incidentsQuery.refetch()}
           />
         ) : issues.length === 0 ? (
-          <p style={{ margin: 0, maxWidth: '65ch', color: 'var(--text-secondary)' }}>No issues reported yet.</p>
+          <p style={{ margin: 0, maxWidth: '65ch', color: 'var(--text-secondary)' }}>No messages yet.</p>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {issues.map((item) => (
@@ -734,8 +642,7 @@ export function DriverProfileScreen() {
   }, [user]);
 
   const saveMutation = useMutation({
-    mutationFn: async (e) => {
-      e.preventDefault();
+    mutationFn: async () => {
       setErrorMsg('');
       setBanner('');
       return api.patch('/auth/me', { name, phone });
@@ -752,7 +659,6 @@ export function DriverProfileScreen() {
       <div className="screen-header" style={{ marginBottom: 0 }}>
         <div>
           <h1 className="screen-title">Profile</h1>
-          <p className="screen-subtitle">View and edit your driver contact details</p>
         </div>
       </div>
 
@@ -760,11 +666,11 @@ export function DriverProfileScreen() {
       {errorMsg ? <ErrorState title="Update failed" message={errorMsg} /> : null}
 
       <Card>
-        <h2 style={{ margin: '0 0 14px' }}>Driver account</h2>
+        <h2 style={{ margin: '0 0 14px' }}>My details</h2>
         <div style={{ paddingBottom: 16, marginBottom: 16, borderBottom: 'var(--border-hairline)' }}>
           <ProfileAvatar user={user} size="lg" editable onUpdated={refreshProfile} />
         </div>
-        <form onSubmit={saveMutation.mutate} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <form onSubmit={event => { event.preventDefault(); saveMutation.mutate(); }} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <Input label="Full name" value={name} onChange={(e) => setName(e.target.value)} required />
           <div>
             <Input label="Email" value={user?.email || ''} disabled />
@@ -775,7 +681,7 @@ export function DriverProfileScreen() {
           <Input label="Phone number" value={phone} onChange={(e) => setPhone(e.target.value)} />
           {user?.driverMeta?.licenseNumber ? (
             <div>
-              <Input label="License number" value={user.driverMeta.licenseNumber} disabled />
+              <Input label="Licence number" value={user.driverMeta.licenseNumber} disabled />
               <p style={{ margin: '4px 0 0', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
                 Managed by your school admin. Contact them if your license details change.
               </p>
