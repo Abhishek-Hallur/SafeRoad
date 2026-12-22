@@ -115,9 +115,8 @@ function PublicOnly({ children }) {
 
 function PortalLoginRoute() {
   const { portal } = useParams();
-  const selectedPortal = ['parent', 'driver', 'admin'].includes(portal) ? portal : 'parent';
-  if (portal && !['parent', 'driver', 'admin'].includes(portal)) return <Navigate to="/login/parent" replace />;
-  return <PublicOnly><LoginPage portal={selectedPortal} /></PublicOnly>;
+  if (!['parent', 'driver'].includes(portal)) return <Navigate to="/login/parent" replace />;
+  return <PublicOnly><LoginPage key={portal} portal={portal} /></PublicOnly>;
 }
 
 export default function App() {
@@ -140,7 +139,10 @@ export default function App() {
         />
         <Route path="/login" element={<Navigate to="/login/parent" replace />} />
         <Route path="/login/:portal" element={<PortalLoginRoute />} />
-        <Route path="/register" element={<PublicOnly><RegisterPage /></PublicOnly>} />
+        <Route path="/register" element={<Navigate to="/register/parent" replace />} />
+        {['parent', 'driver'].map((portal) => (
+          <Route key={portal} path={`/register/${portal}`} element={<PublicOnly><RegisterPage key={portal} portal={portal} /></PublicOnly>} />
+        ))}
         <Route path="/forgot-password" element={<PublicOnly><ForgotPasswordPage /></PublicOnly>} />
         <Route path="/reset-password" element={<PublicOnly><ResetPasswordPage /></PublicOnly>} />
         <Route path="/account-status" element={<ProtectedRoute><AccountStatusPage /></ProtectedRoute>} />

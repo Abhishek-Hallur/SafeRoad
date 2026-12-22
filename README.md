@@ -8,7 +8,7 @@ SafeRoad uses Firebase Authentication for email/password and Google sign-in. The
 2. In the same **Sign-in method** page, turn on **Google** to show the Google sign-in option.
 3. Create a Firebase web app and copy its API key, Auth domain, Project ID, and App ID into `client/.env` using the names shown in `client/.env.example`.
 4. Create a Firebase Admin service account for the same Firebase project. Put its Project ID, service account email, and private key in the server environment using the names in `server/.env.example`. Keep the private key in a secret environment setting; do not commit it.
-5. Restart the client and server. Existing SafeRoad accounts are linked the first time the user signs in with their old SafeRoad email and password. Parents can register directly with Google using the student ID and mobile number saved by the school. New requests wait for school approval.
+5. Restart the client and server. Existing SafeRoad accounts are linked the first time the user signs in with their old SafeRoad email and password. Both sign-in buttons use the role saved by the school. New parents and drivers can sign up with Google or email and password. Under **Account requests**, school staff confirm the child and mobile number or check the driver's licence. Applicants must sign in again after approval. Set the contact email in **Settings** so applicants can email the school for another review.
 
 Firebase reset links are sent by Firebase. Add your deployed website domain to Firebase's authorized domains so the links work after deployment.
 
@@ -27,10 +27,10 @@ See [USER_GUIDE.md](./USER_GUIDE.md) for printable steps for drivers, school sta
 ## What you can do
 
 - **Parents:** See bus location and route updates for students linked to your account.
-- **Drivers:** See your route and student pickup points, check the assigned bus QR before starting, record check-in/boarding/drop-off, view live trip counts, and report a problem. Drivers can set up phone sign-in with the phone's face check, fingerprint, or PIN after their first password sign-in. Before a scheduled trip starts, drivers may add or remove students from that trip list; school student records remain managed by the school.
+- **Drivers:** See your route and student pickup points, check the assigned bus QR before starting, record check-in/boarding/drop-off, view live trip counts, and report a problem. Drivers set up their phone in Profile and confirm with a face check, fingerprint or PIN when starting and finishing trips. Before a scheduled trip starts, drivers may add or remove students from that trip list; school student records remain managed by the school.
 - **School managers:** Manage buses, routes, students, trips, and account requests.
 - **School admins:** Manage staff accounts and school settings.
-- **New parent accounts:** Parents register directly with Google, then enter the student ID and mobile number saved by the school. Staff approve the request before bus details are shown.
+- **New parent accounts** use the child's name, class and guardian mobile number. The school links the student during approval.
 
 Your school's buses, routes, student records, and accounts are stored in its Firestore database. SafeRoad does not show demo accounts on the sign-in page.
 

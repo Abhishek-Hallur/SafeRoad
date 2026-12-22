@@ -49,7 +49,7 @@ api.interceptors.response.use(
     const originalRequest = error.config;
     const status = error.response?.status;
     const isAuthRefresh = originalRequest?.url?.includes('/auth/refresh');
-    const isFirebaseAuthRequest = originalRequest?.url?.includes('/auth/firebase/');
+    const isFirebaseAuthRequest = originalRequest?.url?.includes('/auth/firebase/') || originalRequest?.url === '/auth/register';
 
     if (status === 401 && !originalRequest._retry && !isAuthRefresh && !isFirebaseAuthRequest) {
       originalRequest._retry = true;

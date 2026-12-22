@@ -95,7 +95,7 @@ export function StudentsPage() {
 
   const parentsQuery = useQuery({
     queryKey: ['users', 'parents-select'],
-    queryFn: async () => (await api.get('/users', { params: { role: 'parent', limit: 50 } })).data.data,
+    queryFn: async () => (await api.get('/users', { params: { role: 'parent', approvalStatus: 'approved', limit: 50 } })).data.data,
     enabled: modalOpen && parentLinkOpen
   });
 

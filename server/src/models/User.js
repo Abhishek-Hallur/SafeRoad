@@ -70,7 +70,9 @@ const userSchema = new mongoose.Schema(
       default: 'approved',
       index: true
     },
-    accountType: { type: String, enum: ['school_parent', 'college_student'], default: null },
+    accountType: { type: String, enum: ['school_parent', 'school_driver', 'college_student'], default: null },
+    childName: { type: String, trim: true, maxlength: 100 },
+    childClass: { type: String, trim: true, maxlength: 20 },
     registrationStudentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Student', default: null },
     registrationStudentCode: { type: String, trim: true, uppercase: true, default: '' },
     relationshipToStudent: { type: String, trim: true, maxlength: 40, default: '' },

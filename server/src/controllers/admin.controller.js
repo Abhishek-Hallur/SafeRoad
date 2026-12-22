@@ -45,7 +45,7 @@ export const listAccountApprovals = asyncHandler(async (req, res) => {
 });
 
 export const updateAccountApproval = asyncHandler(async (req, res) => {
-  const user = await userService.updateAccountApproval(req.params.id, req.body.status, req.user._id);
+  const user = await userService.updateAccountApproval(req.params.id, req.body.status, req.user._id, req.body.studentCode);
   return sendSuccess(res, user);
 });
 

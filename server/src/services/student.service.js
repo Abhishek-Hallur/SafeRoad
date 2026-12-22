@@ -23,8 +23,8 @@ function escapeRegex(value) {
 
 async function validateStudentRefs({ parentId, routeId, pickupStopId, dropoffStopId }) {
   if (parentId) {
-    const parent = await User.findById(parentId).select('_id role').lean();
-    if (!parent || parent.role !== 'parent') {
+    const parent = await User.findById(parentId).select('_id role isActive approvalStatus').lean();
+    if (!parent || parent.role !== 'parent' || !parent.isActive || (parent.approvalStatus && parent.approvalStatus !== 'approved')) {
       throw new ApiError(400, 'INVALID_PARENT', 'Assigned guardian must have the parent role', {
         parentId: ['Select a valid parent account']
       });

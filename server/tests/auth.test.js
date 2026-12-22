@@ -64,7 +64,10 @@ describe('Health & Auth API', () => {
       .send({ status: 'approved' });
     expect(approved.status).toBe(200);
     expect(approved.body.data.approvalStatus).toBe('approved');
-    const overview = await request(app).get('/api/v1/parent/overview').set('Authorization', `Bearer ${token}`);
+    const oldSession = await request(app).get('/api/v1/parent/overview').set('Authorization', `Bearer ${token}`);
+    expect(oldSession.status).toBe(403);
+    const again = await loginWithFirebase(request, app, registration.email);
+    const overview = await request(app).get('/api/v1/parent/overview').set('Authorization', `Bearer ${again.body.data.accessToken}`);
     expect(overview.status).toBe(200);
     expect(overview.body.data.children).toHaveLength(1);
 
@@ -186,9 +189,10 @@ describe('Health & Auth API', () => {
     expect(savedStudent.guardianMobile).toBe('+91 98765 43432');
     expect(String(savedStudent.parentId)).toBe(String(signup.body.data.user._id));
 
+    const again = await loginWithFirebase(request, app, 'kavita@example.com');
     const overview = await request(app)
       .get('/api/v1/parent/overview')
-      .set('Authorization', `Bearer ${signup.body.data.accessToken}`);
+      .set('Authorization', `Bearer ${again.body.data.accessToken}`);
     expect(overview.status).toBe(200);
     expect(overview.body.data.children.map((entry) => entry.student.fullName)).toContain('Nisha Desai');
   });
@@ -226,23 +230,24 @@ describe('Health & Auth API', () => {
     const savedStudent = await Student.findOne({ studentCode: 'STU-9201' }).lean();
     expect(String(savedStudent.parentId)).toBe(String(signup.body.data.user._id));
 
+    const fresh = await loginWithFirebase(request, app, parentEmail);
     const previousProvider = env.DATABASE_PROVIDER;
     env.DATABASE_PROVIDER = 'firestore';
     try {
       const overview = await request(app).get('/api/v1/parent/overview')
-        .set('Authorization', `Bearer ${signup.body.data.accessToken}`);
+        .set('Authorization', `Bearer ${fresh.body.data.accessToken}`);
       expect(overview.status, JSON.stringify(overview.body)).toBe(200);
       expect(overview.body.data.children.map((entry) => entry.student.fullName)).toContain('Anaya Kulkarni');
       const routes = await request(app).get('/api/v1/routes?limit=50')
-        .set('Authorization', `Bearer ${signup.body.data.accessToken}`);
+        .set('Authorization', `Bearer ${fresh.body.data.accessToken}`);
       expect(routes.status, JSON.stringify(routes.body)).toBe(200);
       expect(routes.body.data.some((route) => route._id === assignedRouteId)).toBe(true);
       const buses = await request(app).get('/api/v1/buses?limit=50')
-        .set('Authorization', `Bearer ${signup.body.data.accessToken}`);
+        .set('Authorization', `Bearer ${fresh.body.data.accessToken}`);
       expect(buses.status, JSON.stringify(buses.body)).toBe(200);
       expect(buses.body.data.length).toBeGreaterThan(0);
       const live = await request(app).get('/api/v1/tracking/live')
-        .set('Authorization', `Bearer ${signup.body.data.accessToken}`);
+        .set('Authorization', `Bearer ${fresh.body.data.accessToken}`);
       expect(live.status, JSON.stringify(live.body)).toBe(200);
     } finally {
       env.DATABASE_PROVIDER = previousProvider;
@@ -300,7 +305,7 @@ describe('Health & Auth API', () => {
     expect(suspended.body.data.approvalStatus).toBe('suspended');
   });
 
-  it('rejects college self-registration because SafeRoad accounts are for school parents', async () => {
+  it('rejects college self-registration', async () => {
     const signup = await request(app).post('/api/v1/auth/register')
       .set('Authorization', `Bearer ${firebaseTestToken('college@example.com')}`)
       .send({ name: 'Aarohi Patil', email: 'college@example.com', phone: '9876543210', applicantType: 'college_student', studentCode: 'STU-1001', consent: true });
@@ -357,6 +362,77 @@ describe('Health & Auth API', () => {
       .set('Authorization', `Bearer ${expiredToken}`);
     expect(expiredRes.status).toBe(401);
     expect(expiredRes.body.error.code).toBe('TOKEN_EXPIRED');
+  });
+
+  it('uses the saved role even when the opposite sign-in button was used', async () => {
+    await runSeed({ silent: true });
+    for (const [email, role] of [['admin@saferoad.edu', 'admin'], ['claire.parent@saferoad.edu', 'parent'], ['marcus.driver@saferoad.edu', 'driver']]) {
+      for (const portal of ['parent', 'driver']) {
+        const response = await request(app).post('/api/v1/auth/firebase/session')
+          .set('Authorization', 'Bearer ' + googleFirebaseTestToken(email)).send({ portal });
+        expect(response.status).toBe(200);
+        expect(response.body.data.user.role).toBe(role);
+        const staff = await request(app).get('/api/v1/users/approvals').set('Authorization', 'Bearer ' + response.body.data.accessToken);
+        expect(staff.status).toBe(role === 'admin' ? 200 : 403);
+      }
+    }
+  });
+
+  it('supports driver review and fresh login', async () => {
+    await runSeed({ silent: true });
+    const email = 'new.driver@example.com';
+    const identity = 'Bearer ' + googleFirebaseTestToken(email);
+    const session = () => request(app).post('/api/v1/auth/firebase/session').set('Authorization', identity);
+    expect((await session()).body.error.code).toBe('SCHOOL_ACCOUNT_NOT_FOUND');
+    const signup = (details) => request(app).post('/api/v1/auth/register').set('Authorization', identity)
+      .send({ name: 'Manoj Patil', email, phone: '9876543210', applicantType: 'school_driver', consent: true, ...details });
+    expect((await signup({})).status).toBe(400);
+    const res = await signup({ licenseNumber: 'KA01 20200000001', role: 'admin', approvalStatus: 'approved' });
+    expect(res.status, JSON.stringify(res.body.error)).toBe(201);
+    expect(res.body.data.user).toMatchObject({ role: 'driver', approvalStatus: 'pending' });
+    const pending = 'Bearer ' + res.body.data.accessToken;
+    const id = res.body.data.user._id;
+    const live = (token) => request(app).get('/api/v1/tracking/live').set('Authorization', token);
+    expect((await live(pending)).status).toBe(403);
+    expect((await request(app).patch('/api/v1/auth/me').set('Authorization', pending).send({ name: 'Changed' })).status).toBe(403);
+    const manager = await loginWithFirebase(request, app, 'manager@saferoad.edu');
+    const staff = 'Bearer ' + manager.body.data.accessToken;
+    const list = await request(app).get('/api/v1/users/approvals').set('Authorization', staff);
+    expect(list.body.data.find(r => r._id === id).driverMeta.licenseNumber).toBe('KA01 20200000001');
+    for (const status of ['rejected', 'pending', 'approved']) {
+      const review = await request(app).patch('/api/v1/users/' + id + '/approval').set('Authorization', staff).send({ status });
+      expect(review.status, JSON.stringify(review.body.error)).toBe(200);
+      expect(review.body.data.approvalStatus).toBe(status);
+      const check = await request(app).get('/api/v1/auth/approval-status').set('Authorization', pending);
+      expect(check.body.data.approvalStatus).toBe(status);
+      expect((await live(pending)).status).toBe(403);
+    }
+    const fresh = await session();
+    expect(fresh.body.data.user.role).toBe('driver');
+    expect((await live('Bearer ' + fresh.body.data.accessToken)).status).toBe(200);
+  });
+
+  it('accepts child name and class and requires school confirmation of a matching child', async () => {
+    await runSeed({ silent: true });
+    const email = 'new.parent@example.com';
+    const identity = 'Bearer ' + firebaseTestToken(email);
+    const signup = await request(app).post('/api/v1/auth/register').set('Authorization', identity)
+      .send({ email, name: 'Riya Patil', phone: '9876543210', applicantType: 'school_parent', consent: true, childName: 'Asha Patil', childClass: '4 A' });
+    expect(signup.status, JSON.stringify(signup.body.error)).toBe(201);
+    const id = signup.body.data.user._id;
+    const manager = await loginWithFirebase(request, app, 'manager@saferoad.edu');
+    const staff = 'Bearer ' + manager.body.data.accessToken;
+    const approve = studentCode => request(app).patch('/api/v1/users/' + id + '/approval').set('Authorization', staff).send({ status: 'approved', studentCode });
+    expect((await approve()).status).toBe(409);
+    await Student.create({ studentCode: 'STU-9999', fullName: 'Asha Patil', guardianMobile: '+91 98765 43211' });
+    expect((await approve('STU-9999')).status).toBe(409);
+    await Student.updateOne({ studentCode: 'STU-9999' }, { $set: { guardianMobile: '+91 98765 43210' } });
+    const list = await request(app).get('/api/v1/users/approvals').set('Authorization', staff);
+    expect(list.body.data.find(r => r._id === id).matches.some(s => s.studentCode === 'STU-9999')).toBe(true);
+    expect((await approve('STU-9999')).status).toBe(200);
+    const fresh = await request(app).post('/api/v1/auth/firebase/session').set('Authorization', identity);
+    const overview = await request(app).get('/api/v1/parent/overview').set('Authorization', 'Bearer ' + fresh.body.data.accessToken);
+    expect(overview.body.data.children.map(c => c.student.studentCode)).toEqual(['STU-9999']);
   });
 
   it('uploads and removes a profile avatar image', async () => {

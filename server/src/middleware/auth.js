@@ -30,7 +30,8 @@ export const requireAuth = asyncHandler(async (req, _res, next) => {
     throw new ApiError(401, 'UNAUTHORIZED', 'Account is inactive or no longer exists');
   }
 
-  if (user.approvalStatus && user.approvalStatus !== 'approved' && !['/approval-status', '/me'].includes(req.path)) {
+  const statusOnly = decoded.statusOnly || (user.approvalStatus && user.approvalStatus !== 'approved');
+  if (statusOnly && !(req.method === 'GET' && req.path === '/approval-status')) {
     throw new ApiError(403, 'ACCOUNT_RESTRICTED', 'This account can only access its registration status until school staff completes the review');
   }
 

@@ -9,8 +9,8 @@ import { deleteStoredImage, saveUploadedImage } from './file-storage.service.js'
 
 async function validateBusAssignments({ driverId, assignedRouteId }) {
   if (driverId) {
-    const driver = await User.findById(driverId).select('_id role isActive').lean();
-    if (!driver || driver.role !== 'driver' || !driver.isActive) {
+    const driver = await User.findById(driverId).select('_id role isActive approvalStatus').lean();
+    if (!driver || driver.role !== 'driver' || !driver.isActive || (driver.approvalStatus && driver.approvalStatus !== 'approved')) {
       throw new ApiError(400, 'INVALID_DRIVER', 'Assigned user must be an active driver', {
         driverId: ['Select an active driver account']
       });

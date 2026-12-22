@@ -40,6 +40,7 @@ export const firebaseSession = asyncHandler(async (req, res) => {
     uid: req.firebaseIdentity.uid,
     email: req.firebaseIdentity.email,
     emailVerified: req.firebaseIdentity.email_verified,
+    authTime: req.firebaseIdentity.auth_time,
     signInProvider: req.firebaseIdentity.firebase?.sign_in_provider,
     name: req.firebaseIdentity.name
   });

@@ -19,7 +19,8 @@ const refreshTokenSchema = new mongoose.Schema(
     revokedAt: {
       type: Date,
       default: null
-    }
+    },
+    statusOnly: { type: Boolean, default: false }
   },
   {
     timestamps: true

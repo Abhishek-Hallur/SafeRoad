@@ -103,7 +103,7 @@ export function BusesPage() {
     queryKey: ['users', 'drivers-select'],
     enabled: canManage,
     queryFn: async () => {
-      const res = await api.get('/users', { params: { role: 'driver', limit: 50 } });
+      const res = await api.get('/users', { params: { role: 'driver', approvalStatus: 'approved', limit: 50 } });
       return res.data.data;
     }
   });

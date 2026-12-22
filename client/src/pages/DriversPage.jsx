@@ -29,7 +29,7 @@ export function DriversPage() {
     queryKey: ['drivers', page, debouncedSearch],
     queryFn: async () => {
       const res = await api.get('/users', {
-        params: { role: 'driver', page, limit: 9, search: debouncedSearch || undefined }
+        params: { role: 'driver', approvalStatus: 'approved', page, limit: 9, search: debouncedSearch || undefined }
       });
       return res.data;
     }

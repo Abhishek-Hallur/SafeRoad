@@ -139,6 +139,10 @@ export async function createTrip(user, { busId, routeId, driverId, scheduledStar
     });
   }
 
+  const driver = await User.findById(assignedDriverId).select('role isActive approvalStatus').lean();
+  if (!driver?.isActive || driver.role !== 'driver' || (driver.approvalStatus && driver.approvalStatus !== 'approved')) {
+    throw new ApiError(400, 'INVALID_DRIVER', 'Choose an approved driver for this trip.');
+  }
   const studentsOnRoute = await listActiveStudentsForRoute(routeId, { select: '_id pickupStopId dropoffStopId' });
 
   const studentCheckins = studentsOnRoute.map((s) => ({

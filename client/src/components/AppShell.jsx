@@ -25,7 +25,6 @@ import { ThemeToggle } from './ThemeToggle.jsx';
 const ADMIN_MORE_TABS = [
   { to: '/trips', label: 'Trips', icon: ClipboardList },
   { to: '/drivers', label: 'Drivers', icon: User },
-  { to: '/approvals', label: 'Parent requests', icon: UserCheck },
   { to: '/settings', label: 'Settings', icon: Settings }
 ];
 
@@ -84,12 +83,7 @@ const ROLE_CONFIG = {
       { to: '/routes', label: 'Routes', icon: RouteIcon },
       { to: '/roster', label: 'Students', icon: Users }
     ],
-    extraTabs: [
-      ...ADMIN_MORE_TABS.slice(0, 2),
-      { to: '/users', label: 'Staff accounts', icon: Shield },
-      ADMIN_MORE_TABS[2],
-      ADMIN_MORE_TABS[3]
-    ]
+    extraTabs: [...ADMIN_MORE_TABS, { to: '/users', label: 'Staff accounts', icon: Shield }]
   }
 };
 
@@ -109,7 +103,7 @@ export function AppShell() {
 
   async function handleLogout() {
     await logout();
-    navigate('/login');
+    navigate(user?.role === 'driver' ? '/login/driver' : '/login/parent', { replace: true });
   }
 
   return (
@@ -222,27 +216,32 @@ export function AppShell() {
 
       <main id="main-content" tabIndex={-1} className="app-main">
         {config.extraTabs ? (
-          <details className="admin-tools-menu" style={{ marginBottom: 14 }}>
-            <summary style={{ cursor: 'pointer', listStyle: 'none', display: 'inline-flex', alignItems: 'center', minHeight: 40, padding: '0 14px', border: 'var(--border-hairline)', borderRadius: 12, background: 'var(--bg-raised)', color: 'var(--text-primary)', fontWeight: 600 }}>
-              More school tools
-            </summary>
-            <nav aria-label="More school tools" className="admin-subnav-bar" style={{ marginTop: 8 }}>
-              {config.extraTabs.map((tab) => {
-                const Icon = tab.icon;
-                return (
-                  <NavLink
-                    key={tab.to}
-                    to={tab.to}
-                    className={({ isActive }) => `admin-subnav-pill ${isActive ? 'active' : ''}`}
-                    onClick={(event) => event.currentTarget.closest('details')?.removeAttribute('open')}
-                  >
-                    <Icon size={15} strokeWidth={1.75} aria-hidden="true" />
-                    <span>{tab.label}</span>
-                  </NavLink>
-                );
-              })}
-            </nav>
-          </details>
+          <div className="school-actions">
+            <NavLink to="/approvals" className="btn btn-secondary">
+              <UserCheck size={17} aria-hidden="true" /> Account requests
+            </NavLink>
+            <details className="admin-tools-menu">
+              <summary style={{ cursor: 'pointer', listStyle: 'none', display: 'inline-flex', alignItems: 'center', minHeight: 40, padding: '0 14px', border: 'var(--border-hairline)', borderRadius: 12, background: 'var(--bg-raised)', color: 'var(--text-primary)', fontWeight: 600 }}>
+                More tools
+              </summary>
+              <nav aria-label="More school tools" className="admin-subnav-bar" style={{ marginTop: 8 }}>
+                {config.extraTabs.map((tab) => {
+                  const Icon = tab.icon;
+                  return (
+                    <NavLink
+                      key={tab.to}
+                      to={tab.to}
+                      className={({ isActive }) => `admin-subnav-pill ${isActive ? 'active' : ''}`}
+                      onClick={(event) => event.currentTarget.closest('details')?.removeAttribute('open')}
+                    >
+                      <Icon size={15} strokeWidth={1.75} aria-hidden="true" />
+                      <span>{tab.label}</span>
+                    </NavLink>
+                  );
+                })}
+              </nav>
+            </details>
+          </div>
         ) : null}
 
         <Outlet />

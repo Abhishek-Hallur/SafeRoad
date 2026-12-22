@@ -2077,3 +2077,50 @@
     }
   }
 }
+
+.auth-divider, .auth-next, .auth-switch, .auth-consent, .request-actions, .school-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.auth-divider {
+  margin: 18px 0;
+  font-size: var(--text-label);
+  color: var(--text-secondary);
+}
+
+.auth-divider::before, .auth-divider::after {
+  content: "";
+  flex: 1;
+  border-top: var(--border-hairline);
+}
+
+.auth-minimal-card .auth-next, .auth-switch {
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+}
+
+.auth-minimal-card .auth-next { margin-top: 12px; }
+.auth-switch { color: var(--text-secondary); }
+.auth-consent { align-items: flex-start; line-height: 1.5; cursor: pointer; }
+.auth-consent input { flex: 0 0 20px; width: 20px; height: 20px; margin-top: 2px; }
+.auth-minimal-card .field-control { font-size: 1rem; min-height: 46px; }
+.auth-minimal-card button.inline-action-link { background: none; border: 0; align-self: flex-start; cursor: pointer; }
+.request-card { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px; align-items: center; overflow-wrap: anywhere; }
+.request-card > div:first-child { flex: 1 1 300px; min-width: 0; }
+.request-card .field-group { max-width: 440px; margin: 12px 0; }
+.request-actions, .school-actions { flex-wrap: wrap; margin-top: 12px; }
+.school-actions { align-items: flex-start; margin: 0 0 16px; }
+.school-actions details { min-width: 0; }
+.school-actions details[open] { flex-basis: 100%; }
+.school-actions summary::after { content: "⌄"; margin-left: 10px; }
+.school-actions details[open] summary::after { content: "⌃"; }
+@media (max-width: 520px) {
+  .request-actions .btn { flex: 1; min-height: 44px; }
+  .role-topbar-inner { flex-wrap: wrap; }
+  .role-pill { display: none; }
+  .school-actions { gap: 6px; }
+  .school-actions .btn { padding-inline: 10px; }
+}

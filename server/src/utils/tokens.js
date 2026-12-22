@@ -7,6 +7,7 @@ export function signAccessToken(user) {
     {
       sub: String(user._id),
       role: user.role,
+      statusOnly: Boolean(user.approvalStatus && user.approvalStatus !== 'approved'),
       email: user.email
     },
     env.JWT_ACCESS_SECRET,

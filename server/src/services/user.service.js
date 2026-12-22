@@ -9,6 +9,8 @@ import { User } from '../models/User.js';
 import { ApiError } from '../utils/ApiError.js';
 import { buildPaginationMeta, parsePagination } from '../utils/pagination.js';
 import { sanitizeUser } from './auth.service.js';
+import { normalizeIndianMobile } from '../utils/indianPhone.js';
+import { logger } from '../config/logger.js';
 import { env } from '../config/env.js';
 
 export async function listUsers(query) {
@@ -73,36 +75,53 @@ export async function listUsers(query) {
 }
 
 export async function listAccountApprovals(status = 'pending') {
-  const query = User.find({ role: { $in: ['parent', 'student'] } })
-    .populate('registrationStudentId', 'fullName studentCode grade guardianMobile emergencyContact');
-  const users = env.DATABASE_PROVIDER === 'firestore'
-    ? (await query.lean())
-      .filter((user) => ['school_parent', 'college_student'].includes(user.accountType) && user.approvalStatus === status)
-      .sort((a, b) => new Date(a.createdAt || 0) - new Date(b.createdAt || 0))
-    : await User.find({
-      role: { $in: ['parent', 'student'] },
-      accountType: { $in: ['school_parent', 'college_student'] },
-      approvalStatus: status
-    })
-      .populate('registrationStudentId', 'fullName studentCode grade guardianMobile emergencyContact')
-      .sort({ createdAt: 1 })
-      .lean();
-  return users.map(sanitizeUser);
+  const users = await User.find({ approvalStatus: status })
+    .populate('registrationStudentId', 'fullName studentCode grade guardianMobile emergencyContact').lean();
+  const requests = users.filter(isApplicant).sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt)).map(sanitizeUser);
+  if (status !== 'pending') return requests;
+
+  // Suggest only records with the registered guardian phone. Staff choose the child.
+  const phones = [...new Set(requests.filter((r) => r.role === 'parent' && !r.registrationStudentId).map((r) => r.phone).filter(Boolean))];
+  const matches = [];
+  for (let i = 0; i < phones.length; i += 30) {
+    matches.push(...await Student.find({ guardianMobile: { $in: phones.slice(i, i + 30) } })
+      .select('fullName studentCode grade guardianMobile isActive').lean());
+  }
+  for (const request of requests) {
+    if (request.role === 'parent' && !request.registrationStudentId) {
+      request.matches = matches.filter((s) => s.isActive !== false && s.guardianMobile === request.phone);
+    }
+  }
+  return requests;
 }
 
-export async function updateAccountApproval(id, status, reviewerId) {
-  const applicant = await User.findById(id).select('name email role accountType approvalStatus registrationStudentId registrationStudentCode').lean();
-  if (!applicant || !['parent', 'student'].includes(applicant.role) || !applicant.registrationStudentId) {
+function isApplicant(user) {
+  return (user.role === 'driver' && user.accountType === 'school_driver') ||
+    (user.role === 'parent' && user.accountType === 'school_parent') ||
+    (user.role === 'student' && user.accountType === 'college_student');
+}
+
+export async function updateAccountApproval(id, status, reviewerId, studentCode) {
+  const applicant = await User.findById(id).lean();
+  if (!applicant || !isApplicant(applicant)) {
     throw new ApiError(404, 'APPROVAL_NOT_FOUND', 'Registration request not found');
   }
-  if (applicant.approvalStatus === status) return applicant;
-
-  const student = await Student.findById(applicant.registrationStudentId).select('_id studentCode parentId').lean();
-  if (status === 'approved' && (!student || student.studentCode !== applicant.registrationStudentCode)) {
-    throw new ApiError(409, 'ROSTER_RECORD_CHANGED', 'The linked school roster record is missing or has changed. Verify the student ID before approving.');
+  if (applicant.approvalStatus === status) return sanitizeUser(applicant);
+  const driver = applicant.role === 'driver';
+  let student = null;
+  if (!driver && applicant.registrationStudentId) {
+    student = await Student.findById(applicant.registrationStudentId).lean();
+  } else if (!driver && status === 'approved' && studentCode) {
+    student = await Student.findOne({ studentCode }).lean();
   }
-
-  if (status === 'approved') {
+  if (!driver && status === 'approved') {
+    if (!student || student.isActive === false || student.studentCode !== (applicant.registrationStudentCode || studentCode)) {
+      throw new ApiError(409, 'ROSTER_RECORD_CHANGED', 'Choose an active student from the school records before approving.');
+    }
+    const mobile = normalizeIndianMobile(student.guardianMobile || student.emergencyContact?.phone);
+    if (applicant.role === 'parent' && (!mobile || mobile !== normalizeIndianMobile(applicant.phone))) {
+      throw new ApiError(409, 'GUARDIAN_MISMATCH', 'The mobile number does not match. Check the student record with the parent.');
+    }
     if (applicant.role === 'parent' && !student.parentId) {
       await Student.updateOne(
         { _id: student._id, parentId: null },
@@ -121,26 +140,31 @@ export async function updateAccountApproval(id, status, reviewerId) {
     }
   }
 
-  const updated = await User.findByIdAndUpdate(
-    id,
-    { $set: { approvalStatus: status, isActive: true, approvalReviewedBy: reviewerId, approvalReviewedAt: new Date() } },
+  const updated = await User.findOneAndUpdate(
+    { _id: id, approvalStatus: applicant.approvalStatus },
+    { $set: {
+      approvalStatus: status, approvalReviewedBy: reviewerId, approvalReviewedAt: new Date(),
+      ...(student && status === 'approved' ? { registrationStudentId: student._id, registrationStudentCode: student.studentCode } : {})
+    } },
     { returnDocument: 'after', runValidators: true }
   ).lean();
+  if (!updated) throw new ApiError(409, 'REQUEST_CHANGED', 'Another staff member reviewed this request. Refresh the list.');
   await RefreshToken.updateMany({ userId: id, revokedAt: null }, { $set: { revokedAt: new Date() } });
 
   const stage = {
     pending: ['Waiting for school approval', 'The school will check your account request.'],
-    approved: ['Account approved', 'Your student record is linked. Sign in to see bus updates.'],
-    rejected: ['Account not approved', 'Please contact the school office to check the student ID and saved mobile number.'],
+    approved: ['Account approved', 'Sign in again to open your account.'],
+    rejected: ['Account not approved', 'Email or visit the school office and ask for another review.'],
     suspended: ['Account paused', 'Please contact the school office if you need help.']
   }[status];
-  await Notification.create({
-    recipientId: updated._id,
-    type: 'account_status',
-    title: stage[0],
-    message: stage[1],
-    relatedStudentId: student?._id || applicant.registrationStudentId
-  });
+  try {
+    await Notification.create({
+      recipientId: updated._id, type: 'account_status', title: stage[0], message: stage[1],
+      relatedStudentId: student?._id || applicant.registrationStudentId || null
+    });
+  } catch (error) {
+    logger.error({ err: error, userId: id }, 'Could not notify applicant about saved review');
+  }
   return sanitizeUser(updated);
 }
 

@@ -7,6 +7,7 @@ import { UPLOADS_DIR } from '../middleware/upload.js';
 import { RefreshToken } from '../models/RefreshToken.js';
 import { Notification } from '../models/Notification.js';
 import { Student } from '../models/Student.js';
+import { SystemSetting } from '../models/SystemSetting.js';
 import { User } from '../models/User.js';
 import { ApiError } from '../utils/ApiError.js';
 import { normalizeIndianMobile } from '../utils/indianPhone.js';
@@ -24,6 +25,7 @@ async function issueAuthTokens(user) {
   await RefreshToken.create({
     userId: user._id,
     tokenHash,
+    statusOnly: Boolean(user.approvalStatus && user.approvalStatus !== 'approved'),
     expiresAt
   });
 
@@ -40,9 +42,12 @@ export function sanitizeUser(userDoc) {
   return obj;
 }
 
-export async function registerUser({ name, email, firebaseUid, phone, applicantType, studentCode, relationshipToStudent, consent }) {
+export async function registerUser({ name, email, firebaseUid, phone, applicantType, studentCode, childName, childClass, licenseNumber, relationshipToStudent, consent }) {
   if (!firebaseUid || !email) {
     throw new ApiError(401, 'FIREBASE_IDENTITY_REQUIRED', 'Please sign in before submitting your registration');
+  }
+  if (env.ADMIN_EMAILS.includes(email)) {
+    throw new ApiError(403, 'STAFF_SIGN_IN', 'Use your approved school account to sign in with Google.');
   }
   const existing = await User.findOne({ email }).select('_id').lean();
   if (existing) {
@@ -51,16 +56,16 @@ export async function registerUser({ name, email, firebaseUid, phone, applicantT
     });
   }
 
-  const student = await Student.findOne({ studentCode: String(studentCode || '').trim().toUpperCase() })
-    .select('_id fullName studentCode guardianMobile emergencyContact parentId isActive')
-    .lean();
-  const submittedMobile = normalizeIndianMobile(phone);
-  const rosterMobile = normalizeIndianMobile(student?.guardianMobile || student?.emergencyContact?.phone);
-  if (!student || student.isActive === false || !submittedMobile || submittedMobile !== rosterMobile) {
-    throw new ApiError(400, 'STUDENT_RECORD_MISMATCH', 'The student ID and mobile number do not match the school record. Check both and try again.', {
-      studentCode: ['Enter the student ID given by the school'],
-      phone: ['Enter the same mobile number you gave the school']
-    });
+  const driver = applicantType === 'school_driver';
+  // Older clients send a school ID. New requests can be matched by staff at review.
+  let student;
+  if (!driver && studentCode) {
+    student = await Student.findOne({ studentCode })
+      .select('_id fullName studentCode guardianMobile emergencyContact isActive').lean();
+    const mobile = normalizeIndianMobile(student?.guardianMobile || student?.emergencyContact?.phone);
+    if (!student || student.isActive === false || !mobile || mobile !== normalizeIndianMobile(phone)) {
+      throw new ApiError(400, 'STUDENT_RECORD_MISMATCH', 'Check the student ID and mobile number with the school.');
+    }
   }
   if (!consent) {
     throw new ApiError(400, 'CONSENT_REQUIRED', 'Consent is required before registration can be submitted');
@@ -70,49 +75,42 @@ export async function registerUser({ name, email, firebaseUid, phone, applicantT
     name,
     email,
     firebaseUid,
-    role: 'parent',
-    phone: phone || student.guardianMobile || student.emergencyContact?.phone || '',
+    role: driver ? 'driver' : 'parent',
+    phone,
     isActive: true,
     approvalStatus: 'pending',
     accountType: applicantType,
-    registrationStudentId: student._id,
-    registrationStudentCode: student.studentCode,
-    relationshipToStudent: relationshipToStudent || '',
+    ...(driver ? { driverMeta: { licenseNumber } } : {
+      childName,
+      childClass,
+      registrationStudentId: student?._id,
+      registrationStudentCode: student?.studentCode,
+      relationshipToStudent: relationshipToStudent || 'Parent or guardian'
+    }),
     consentAt: new Date(),
     consentVersion: 'transport-account-consent-v1'
   });
 
-  const approvers = (await User.find({ role: { $in: ['admin', 'manager'] } })
-    .select('_id isActive')
-    .lean()).filter((approver) => approver.isActive !== false);
-  const notice = {
-    type: 'account_status',
-    title: 'Registration request submitted',
-    message: 'Your account request is waiting for the school to check it. You can see updates on the account status page.',
-    relatedStudentId: student._id
-  };
   try {
+    const approvers = await User.find({ role: { $in: ['admin', 'manager'] } }).select('_id isActive').lean();
+    const notice = { type: 'account_status', relatedStudentId: student?._id || null };
     await Notification.insertMany([
-      { recipientId: user._id, ...notice },
-      ...approvers.map(({ _id }) => ({
-        recipientId: _id,
-        type: 'account_status',
-        title: 'New parent account request',
-        message: `${user.name} requested access to ${student.fullName}. Review the request under Sign-up requests.`,
-        relatedStudentId: student._id
+      { ...notice, recipientId: user._id, title: 'Request sent', message: 'Your school will review your request.' },
+      ...approvers.filter((item) => item.isActive !== false).map(({ _id }) => ({
+        ...notice, recipientId: _id,
+        title: driver ? 'New driver account request' : 'New parent account request',
+        message: `${user.name} has asked to join. Open Account requests to review.`
       }))
     ]);
   } catch (error) {
-    // The request is already saved. Keep signup successful so an alert write
-    // failure cannot strand the parent or hide the request from the approvals list.
-    logger.error({ err: error, userId: String(user._id) }, 'Could not create registration notifications; request remains pending');
+    logger.error({ err: error, userId: String(user._id) }, 'Could not notify staff about the saved request');
   }
 
   const tokens = await issueAuthTokens(user);
   return { user: sanitizeUser(user), ...tokens };
 }
 
-export async function getUserByFirebaseIdentity({ uid, email, emailVerified, signInProvider, name }) {
+export async function getUserByFirebaseIdentity({ uid, email, emailVerified, authTime, name }) {
   const normalizedEmail = String(email || '').trim().toLowerCase();
   let user = await User.findOne({ firebaseUid: uid }).lean();
   if (!user && emailVerified && email) {
@@ -149,10 +147,17 @@ export async function getUserByFirebaseIdentity({ uid, email, emailVerified, sig
       { returnDocument: 'after' }
     ).lean();
   }
+  if (!user && !emailVerified && normalizedEmail && (env.ADMIN_EMAILS.includes(normalizedEmail) || await User.findOne({ email: normalizedEmail }).select('_id').lean())) {
+    throw new ApiError(403, 'VERIFY_SCHOOL_EMAIL', 'Use Google with this email or verify your email before signing in.');
+  }
   if (!user || user.email.toLowerCase() !== normalizedEmail) {
     throw new ApiError(404, 'SCHOOL_ACCOUNT_NOT_FOUND', 'This email is not linked to a SafeRoad school account. Ask your school for help.');
   }
   if (!user.isActive) throw new ApiError(403, 'ACCOUNT_DISABLED', 'Your account has been deactivated');
+  if (user.approvalStatus === 'approved' && user.approvalReviewedAt &&
+      Number(authTime) < Math.floor(new Date(user.approvalReviewedAt).getTime() / 1000)) {
+    throw new ApiError(403, 'SIGN_IN_AGAIN', 'Your account was approved. Please sign in again.');
+  }
   const tokens = await issueAuthTokens(user);
   return { user: sanitizeUser(user), ...tokens };
 }
@@ -203,11 +208,12 @@ export async function getApprovalStatus(userId) {
     .populate('registrationStudentId', 'fullName studentCode')
     .lean();
   if (!user) throw new ApiError(404, 'NOT_FOUND', 'Account not found');
-  const latestNotice = await Notification.findOne({ recipientId: userId, type: 'account_status' })
-    .sort({ createdAt: -1 })
-    .select('title message createdAt')
-    .lean();
-  return { ...user, latestNotice };
+  const [school, notices] = await Promise.all([
+    SystemSetting.findOne({ key: 'platform' }).select('schoolName supportEmail supportPhone').lean(),
+    Notification.find({ recipientId: userId, type: 'account_status' }).select('title message createdAt').lean()
+  ]);
+  const latestNotice = notices.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))[0];
+  return { ...user, latestNotice, school };
 }
 
 export async function loginUser({ email, password }) {
@@ -246,6 +252,9 @@ export async function refreshSession(rawRefreshToken) {
     throw new ApiError(401, 'UNAUTHORIZED', 'Account is inactive or no longer exists');
   }
 
+  if (stored.statusOnly && user.approvalStatus === 'approved') {
+    throw new ApiError(401, 'SIGN_IN_AGAIN', 'Your account was approved. Please sign in again.');
+  }
   stored.revokedAt = new Date();
   await stored.save();
 

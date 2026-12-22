@@ -37,6 +37,7 @@ export const updateUserSchema = z.object({
 });
 
 export const accountApprovalSchema = z.object({
+  studentCode: z.string().trim().toUpperCase().min(2).max(24).optional(),
   status: z.enum(['pending', 'approved', 'rejected', 'suspended'])
 });
 

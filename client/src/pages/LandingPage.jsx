@@ -191,12 +191,6 @@ export function LandingPage() {
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <ThemeToggle showLabel className="theme-toggle--hero" />
-            <Link to="/login/parent" className="btn btn-primary btn-sm btn-pill">
-              Parent sign in
-            </Link>
-            <Link to="/login/driver" className="btn btn-secondary btn-sm btn-pill">
-              Driver sign in
-            </Link>
           </div>
         </div>
       </header>
@@ -232,9 +226,6 @@ export function LandingPage() {
                 <Link to="/login/driver" className="btn btn-secondary btn-lg btn-pill">
                   <span>Driver sign in</span>
                   <ArrowRight size={17} aria-hidden="true" />
-                </Link>
-                <Link to="/register" className="btn btn-primary btn-lg btn-pill">
-                  <span>Create an account</span>
                 </Link>
               </div>
 
@@ -487,15 +478,7 @@ export function LandingPage() {
             <p style={{ margin: '0 auto 24px', color: 'var(--text-secondary)', fontSize: '1rem' }}>
               Sign in to see the bus route and latest updates. Contact the school transport office if you need help.
             </p>
-            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 12 }}>
-              <Link to="/login/parent" className="btn btn-coral btn-lg btn-pill">
-                <span>Parent sign in</span>
-                <ArrowRight size={17} aria-hidden="true" />
-              </Link>
-              <Link to="/register" className="btn btn-primary btn-lg btn-pill">
-                <span>Create an account</span>
-              </Link>
-            </div>
+            <a href="#landing-main" className="btn btn-primary btn-lg btn-pill">Go to sign-in</a>
           </div>
         </section>
       </main>

@@ -1,18 +1,15 @@
 import {
   createUserWithEmailAndPassword,
-  deleteUser,
-  EmailAuthProvider,
   GoogleAuthProvider,
   linkWithCredential,
   onAuthStateChanged,
-  reauthenticateWithCredential,
   signInWithCustomToken,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut
 } from 'firebase/auth';
-import { startAuthentication } from '@simplewebauthn/browser';
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { api, registerUnauthorizedHandler, setAccessToken } from '../api/client.js';
 import { firebaseAuth, getFirebaseAuthMessage, requireFirebaseAuth } from '../firebase.js';
 
@@ -41,16 +38,21 @@ async function getSafeRoadSession(firebaseUser) {
 }
 
 export function AuthProvider({ children }) {
+  const queryClient = useQueryClient();
+  const creatingIdentity = useRef(false);
   const [user, setUser] = useState(null);
   const [isInitializing, setIsInitializing] = useState(true);
 
   const clearSession = useCallback(() => {
     setAccessToken(null);
     setUser(null);
-  }, []);
+    queryClient.clear();
+    pendingGoogleCredential = null;
+  }, [queryClient]);
 
   const syncFirebaseUser = useCallback(async (firebaseUser) => {
     const session = await getSafeRoadSession(firebaseUser);
+    if (firebaseAuth?.currentUser?.uid !== firebaseUser.uid) throw new Error('Please sign in again.');
     setAccessToken(session.accessToken);
     setUser(session.user);
     return session.user;
@@ -75,10 +77,15 @@ export function AuthProvider({ children }) {
         return;
       }
 
+      // Password sign-up creates a Firebase identity before the school request exists.
+      if (creatingIdentity.current) return;
       try {
         await syncFirebaseUser(firebaseUser);
-      } catch {
-        if (active) clearSession();
+      } catch (error) {
+        if (active && firebaseAuth.currentUser?.uid === firebaseUser.uid) {
+          clearSession();
+          if (error?.response?.data?.error?.code === 'SIGN_IN_AGAIN') await signOut(firebaseAuth);
+        }
       } finally {
         if (active) setIsInitializing(false);
       }
@@ -138,72 +145,32 @@ export function AuthProvider({ children }) {
     }
   }, [beginGoogleSignIn, syncFirebaseUser]);
 
-  const loginWithPasskey = useCallback(async (email) => {
-    const normalizedEmail = String(email || '').trim().toLowerCase();
-    if (!normalizedEmail) throw new Error('Enter your school email first.');
-    try {
-      const optionsResponse = await api.post('/auth/passkeys/authentication/options', { email: normalizedEmail });
-      const { options, challengeToken } = optionsResponse.data.data;
-      const credential = await startAuthentication({ optionsJSON: options });
-      const result = await api.post('/auth/passkeys/authentication/verify', {
-        email: normalizedEmail,
-        challengeToken,
-        credential
-      });
-      const firebaseCredential = await signInWithCustomToken(requireFirebaseAuth(), result.data.data.customToken);
-      return await syncFirebaseUser(firebaseCredential.user);
-    } catch (error) {
-      if (error?.name === 'NotAllowedError') {
-        throw new Error('Device sign-in was cancelled. Try again or use your school password.');
-      }
-      throw error;
-    }
-  }, [syncFirebaseUser]);
-
-  const register = useCallback(async (payload) => {
+  const register = useCallback(async ({ password, ...profile }) => {
     const auth = requireFirebaseAuth();
-    let firebaseUser = auth.currentUser;
-    let createdHere = false;
-
-    if (firebaseUser && firebaseUser.email?.toLowerCase() !== payload.email.toLowerCase()) {
-      await signOut(auth);
-      firebaseUser = null;
-    } else if (firebaseUser && !firebaseUser.providerData.some((item) => item.providerId === 'google.com')) {
-      await reauthenticateWithCredential(firebaseUser, EmailAuthProvider.credential(payload.email, payload.password));
-    }
-
-    if (!firebaseUser) {
-      if (payload.authProvider === 'google') {
-        const error = new Error('Choose Continue with Google first.');
-        error.code = 'auth/google-account-required';
-        throw error;
+    let identity = auth.currentUser;
+    if (password) {
+      creatingIdentity.current = true;
+      try {
+        identity = (await createUserWithEmailAndPassword(auth, profile.email, password)).user;
+      } finally {
+        creatingIdentity.current = false;
       }
-      const credential = await createUserWithEmailAndPassword(auth, payload.email, payload.password);
-      firebaseUser = credential.user;
-      createdHere = true;
     }
-
-    const idToken = await firebaseUser.getIdToken();
-    try {
-      const { password, ...profile } = payload;
-      const res = await api.post('/auth/register', profile, {
-        headers: { Authorization: `Bearer ${idToken}` }
-      });
-      setAccessToken(res.data.data.accessToken);
-      setUser(res.data.data.user);
-      return res.data.data.user;
-    } catch (error) {
-      if (createdHere && error?.response?.status >= 400 && error.response.status < 500) {
-        await deleteUser(firebaseUser).catch(() => {});
-        await signOut(auth).catch(() => {});
-      }
-      throw error;
+    if (!identity || identity.email?.toLowerCase() !== profile.email.toLowerCase()) {
+      throw new Error('Please sign in with this email first.');
     }
+    const idToken = await identity.getIdToken();
+    const res = await api.post('/auth/register', profile, {
+      headers: { Authorization: `Bearer ${idToken}` }
+    });
+    setAccessToken(res.data.data.accessToken);
+    setUser(res.data.data.user);
+    return res.data.data.user;
   }, []);
 
   const logout = useCallback(async () => {
     try {
-      await api.post('/auth/logout');
+      await api.post('/auth/logout').catch(() => {});
     } finally {
       if (firebaseAuth) await signOut(firebaseAuth).catch(() => {});
       clearSession();
@@ -222,7 +189,6 @@ export function AuthProvider({ children }) {
       isAuthenticated: Boolean(user),
       isInitializing,
       login,
-      loginWithPasskey,
       loginWithGoogle,
       beginGoogleSignIn,
       register,
@@ -230,7 +196,7 @@ export function AuthProvider({ children }) {
       refreshProfile,
       getAuthErrorMessage: getFirebaseAuthMessage
     }),
-    [user, isInitializing, login, loginWithPasskey, loginWithGoogle, beginGoogleSignIn, register, logout, refreshProfile]
+    [user, isInitializing, login, loginWithGoogle, beginGoogleSignIn, register, logout, refreshProfile]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
