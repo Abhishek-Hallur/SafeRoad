@@ -553,7 +553,7 @@ export function NotificationsPage() {
       });
       return res.data;
     },
-    refetchInterval: 5000
+    refetchInterval: 10000
   });
 
   const markOneMutation = useMutation({

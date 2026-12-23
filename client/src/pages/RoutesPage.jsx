@@ -89,12 +89,16 @@ export function RoutesPage() {
       };
       return api.post('/routes', cleanPayload);
     },
-    onSuccess: () => {
+    onSuccess: async ({ data }) => {
+      const route = data.data;
       setFieldErrors({});
-      queryClient.invalidateQueries({ queryKey: ['routes'] });
-      setModalOpen(false);
+      setSearch('');
+      setDirection('');
+      setPage(1);
       queryClient.invalidateQueries({ queryKey: ['admin', 'alerts'] });
-      setBanner('Route saved.');
+      await queryClient.invalidateQueries({ queryKey: ['routes'] });
+      setModalOpen(false);
+      setBanner(<>{route.name} saved. <Link className="inline-action-link" to={'/routes/' + route._id}>View saved route</Link></>);
     },
     onError: (err) => {
       setFieldErrors(extractApiFieldErrors(err));
@@ -140,6 +144,7 @@ export function RoutesPage() {
         {canManage ? (
           <Button
             onClick={() => {
+              setBanner('');
               setActiveStop(0);
               setFormError('');
               setFieldErrors({});
@@ -204,7 +209,7 @@ export function RoutesPage() {
       ) : routesQuery.isError ? (
         <ErrorState message={getApiErrorMessage(routesQuery.error)} onRetry={() => routesQuery.refetch()} />
       ) : routes.length === 0 ? (
-        <EmptyState title="No routes found" description="Create a route with at least two stops." />
+        <EmptyState title="No routes found" description={direction || search ? 'Try All routes or clear the search.' : 'Create a route with at least two stops.'} />
       ) : (
         <>
           <div className="grid-2">
@@ -424,10 +429,12 @@ export function RouteDetailPage() {
 
   const updateStopsMutation = useMutation({
     mutationFn: (stops) => api.patch(`/routes/${id}`, { stops }),
-    onSuccess: () => {
+    onSuccess: ({ data }) => {
       setStopError('');
-      queryClient.invalidateQueries({ queryKey: ['route', id] });
+      queryClient.setQueryData(['route', id], data.data);
       queryClient.invalidateQueries({ queryKey: ['routes'] });
+      queryClient.invalidateQueries({ queryKey: ['students'] });
+      queryClient.invalidateQueries({ queryKey: ['tracking', 'live'] });
       setBanner('Route stops updated.');
       setNewStop({
         name: '',

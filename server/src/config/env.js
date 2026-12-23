@@ -18,6 +18,7 @@ const envSchema = z.object({
   FIREBASE_CLIENT_EMAIL: z.string().trim().email().optional(),
   FIREBASE_PRIVATE_KEY: z.string().trim().min(1).optional(),
   FIREBASE_STORAGE_BUCKET: z.string().trim().min(1).optional(),
+  BLOB_READ_WRITE_TOKEN: z.string().trim().min(1).optional(),
   WEBAUTHN_RP_ID: z.string().trim().min(1).optional(),
   ADMIN_EMAILS: z.string().default('').transform((value) =>
     value.split(',').map((email) => email.trim().toLowerCase()).filter(Boolean)

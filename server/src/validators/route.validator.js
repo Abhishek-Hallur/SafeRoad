@@ -39,4 +39,7 @@ export const createRouteSchema = z.object({
     .max(30, 'Maximum 30 stops allowed')
 });
 
-export const updateRouteSchema = createRouteSchema.partial();
+export const updateRouteSchema = createRouteSchema.extend({
+  description: createRouteSchema.shape.description.removeDefault(),
+  isActive: createRouteSchema.shape.isActive.removeDefault()
+}).partial();

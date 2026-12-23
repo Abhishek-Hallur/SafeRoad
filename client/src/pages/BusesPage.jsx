@@ -5,7 +5,7 @@ import { schoolOptions } from '../api/schoolOptions.js';
 import QRCode from 'qrcode';
 import { BusFront, Plus, QrCode, Search, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { useController, useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { resolveAssetUrl, api, applyApiErrorsToForm, getApiErrorMessage } from '../api/client.js';
 import { Badge } from '../components/Badge.jsx';
@@ -33,6 +33,10 @@ const STATUS_TABS = [
   { value: 'maintenance', label: 'Maintenance' },
   { value: 'inactive', label: 'Inactive' }
 ];
+
+function assignmentId(value) {
+  return typeof value === 'string' ? value : value?._id || '';
+}
 
 export function BusesPage() {
   const { user } = useAuth();
@@ -98,20 +102,28 @@ export function BusesPage() {
   });
 
   const {
+    control,
     register,
     handleSubmit,
     reset,
     setError,
-    formState: { errors, isSubmitting }
+    formState: { errors, isSubmitting, dirtyFields }
   } = useForm({
     resolver: zodResolver(busFormSchema),
     defaultValues: { status: 'inactive', capacity: 40, busNumber: '', plateNumber: '', driverId: '', assignedRouteId: '' }
   });
+  const { field: driverField } = useController({ name: 'driverId', control });
+  const { field: routeField } = useController({ name: 'assignedRouteId', control });
+  const drivers = driversQuery.data || [];
+  const routes = routesQuery.data || [];
+  const loadingOptions = driversQuery.isLoading || routesQuery.isLoading;
+  const optionsFailed = driversQuery.isError || routesQuery.isError;
 
   const saveMutation = useMutation({
     mutationFn: async (values) => {
       const fd = new FormData();
       Object.entries(values).forEach(([k, v]) => {
+        if (editingBus && !dirtyFields[k]) return;
         if (v !== undefined && v !== null) fd.append(k, String(v));
       });
       if (photoFile) fd.append('photo', photoFile);
@@ -125,16 +137,27 @@ export function BusesPage() {
         headers: { 'Content-Type': 'multipart/form-data' }
       });
     },
-    onSuccess: response => {
-      if (!editingBus) setQrBus(response.data.data);
+    onSuccess: async response => {
+      const savedBus = response.data.data;
+      if (!editingBus) {
+        setStatusFilter('');
+        setSearch('');
+        setPage(1);
+      } else if (statusFilter && statusFilter !== savedBus.status) {
+        setStatusFilter('');
+        setPage(1);
+      }
       queryClient.invalidateQueries({ queryKey: ['drivers'] });
       queryClient.invalidateQueries({ queryKey: ['users', 'drivers-select'] });
       queryClient.invalidateQueries({ queryKey: ['admin', 'alerts'] });
-      queryClient.invalidateQueries({ queryKey: ['buses'] });
+      queryClient.invalidateQueries({ queryKey: ['tracking', 'live'] });
+      await queryClient.invalidateQueries({ queryKey: ['buses'] });
+      if (!editingBus) setQrBus(savedBus);
       setModalOpen(false);
       setEditingBus(null);
       setPhotoFile(null);
-      setBanner(editingBus ? 'Bus updated successfully.' : 'Bus added.');
+      setBanner('Bus ' + savedBus.busNumber + ' saved.' +
+        (savedBus.assignedRouteId?.name ? ' Route: ' + savedBus.assignedRouteId.name : ''));
     },
     onError: (err) => {
       applyApiErrorsToForm(err, setError);
@@ -157,6 +180,7 @@ export function BusesPage() {
   });
 
   function openCreate() {
+    setBanner('');
     setEditingBus(null);
     setPhotoFile(null);
     setFormError('');
@@ -172,6 +196,7 @@ export function BusesPage() {
   }
 
   function openEdit(bus) {
+    setBanner('');
     setEditingBus(bus);
     setPhotoFile(null);
     setFormError('');
@@ -180,8 +205,8 @@ export function BusesPage() {
       plateNumber: bus.plateNumber,
       capacity: bus.capacity,
       status: bus.status,
-      driverId: bus.driverId?._id || '',
-      assignedRouteId: bus.assignedRouteId?._id || ''
+      driverId: assignmentId(bus.driverId),
+      assignedRouteId: assignmentId(bus.assignedRouteId)
     });
     setModalOpen(true);
   }
@@ -305,10 +330,10 @@ export function BusesPage() {
         isOpen={modalOpen}
         title={editingBus ? `Edit ${editingBus.busNumber}` : 'Add bus'}
 
-        onClose={() => setModalOpen(false)}
+        onClose={() => { if (!saveMutation.isPending) setModalOpen(false); }}
       >
         {formError ? <ErrorState message={formError} /> : null}
-        {driversQuery.isError || routesQuery.isError ? (
+        {optionsFailed ? (
           <ErrorState
             title="Assignment options could not be loaded"
             message={getApiErrorMessage(driversQuery.error || routesQuery.error)}
@@ -349,17 +374,22 @@ export function BusesPage() {
               <option value="inactive">Inactive</option>
             </Select>
           </div>
-          <Select label="Driver" error={errors.driverId?.message} {...register('driverId')}>
+          {loadingOptions && <span role="status">Loading drivers and routes…</span>}
+          <Select label="Driver" error={errors.driverId?.message} {...driverField} disabled={driversQuery.isLoading || driversQuery.isError}>
             <option value="">Unassigned</option>
-            {(driversQuery.data || []).map((d) => (
+            {driverField.value && !drivers.some(d => d._id === driverField.value) &&
+              <option value={driverField.value}>{editingBus?.driverId?.name || 'Current driver'}</option>}
+            {drivers.map((d) => (
               <option key={d._id} value={d._id}>
                 {d.name} ({d.email})
               </option>
             ))}
           </Select>
-          <Select label="Route" error={errors.assignedRouteId?.message} {...register('assignedRouteId')}>
+          <Select label="Route" error={errors.assignedRouteId?.message} {...routeField} disabled={routesQuery.isLoading || routesQuery.isError}>
             <option value="">No route assigned</option>
-            {(routesQuery.data || []).map((r) => (
+            {routeField.value && !routes.some(r => r._id === routeField.value) &&
+              <option value={routeField.value}>{editingBus?.assignedRouteId?.name || 'Current route'}</option>}
+            {routes.map((r) => (
               <option key={r._id} value={r._id}>
                 {r.code} — {r.name}
               </option>
@@ -381,10 +411,10 @@ export function BusesPage() {
           </div>
           </details>
           <div className="school-buttons">
-            <Button variant="ghost" onClick={() => setModalOpen(false)}>
+            <Button variant="ghost" disabled={saveMutation.isPending} onClick={() => setModalOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit" disabled={driversQuery.isLoading || routesQuery.isLoading || Boolean(editingBus && (routesQuery.isError || driversQuery.isError))} loading={isSubmitting || saveMutation.isPending}>
+            <Button type="submit" disabled={loadingOptions || Boolean(editingBus && optionsFailed)} loading={isSubmitting || saveMutation.isPending}>
               {editingBus ? 'Save changes' : 'Save bus'}
             </Button>
           </div>

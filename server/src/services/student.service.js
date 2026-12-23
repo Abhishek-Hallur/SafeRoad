@@ -59,6 +59,12 @@ export async function listStudents(query) {
   if (typeof query.isActive === 'boolean') filter.isActive = query.isActive;
   if (query.search) {
     const terms = studentSearchTerms(query.search);
+    if (!terms.length) {
+      return {
+        items: [],
+        meta: buildPaginationMeta({ page, limit, total: 0 })
+      };
+    }
     if (env.DATABASE_PROVIDER === 'firestore') {
       const candidates = await Student.find({ searchPrefixes: { $in: terms } }).lean();
       const matching = candidates

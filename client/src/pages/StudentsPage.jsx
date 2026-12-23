@@ -103,11 +103,28 @@ export function StudentsPage() {
       editing ? api.patch(`/students/${editing._id}`, payload) : api.post('/students', payload),
     onSuccess: (response) => {
       setFieldErrors({});
+      const savedStudent = response.data.data;
+      if (transportSetupOpen && routeFilter && routeFilter !== savedStudent.routeId?._id) {
+        setRouteFilter('');
+        setPage(1);
+      }
+      if (editing) {
+        queryClient.setQueriesData({ queryKey: ['students'], predicate: query => typeof query.queryKey[1] === 'number' },
+          previous => previous && {
+            ...previous,
+            data: previous.data.map(item => item._id === savedStudent._id ? savedStudent : item)
+          });
+      }
       queryClient.invalidateQueries({ queryKey: ['students'] });
       queryClient.invalidateQueries({ queryKey: ['admin', 'alerts'] });
       queryClient.invalidateQueries({ queryKey: ['account-approvals'] });
       setSaved(editing ? null : response.data.data);
-      setBanner(transportSetupOpen ? 'Transport details saved.' : editing ? 'Student updated.' : '');
+      if (transportSetupOpen) {
+        const routeName = savedStudent.routeId?.name;
+        setBanner(routeName ? savedStudent.fullName + ' assigned to ' + routeName + '.' : 'Route assignment cleared.');
+      } else {
+        setBanner(editing ? 'Student updated.' : '');
+      }
       closeForm();
     },
     onError: (err) => {
@@ -168,7 +185,7 @@ export function StudentsPage() {
       guardianMobile: student.guardianMobile || student.emergencyContact?.phone || '',
       grade: student.grade || '',
       parentId: student.parentId?._id || '',
-      routeId: student.routeId?._id || '',
+      routeId: student.routeId?._id || student.routeId || '',
       pickupStopId: student.pickupStopId || '',
       dropoffStopId: student.dropoffStopId || '',
       pickupLocation: student.pickupLocation || null,
@@ -223,12 +240,15 @@ export function StudentsPage() {
           {routesQuery.isError && <ErrorState message="Could not load routes." onRetry={() => routesQuery.refetch()} />}
               <Select
                 label="Route"
+                disabled={routesQuery.isLoading || routesQuery.isError}
                 value={form.routeId}
                 onChange={(e) =>
                   setForm({ ...form, routeId: e.target.value, pickupStopId: '', dropoffStopId: '' })
                 }
               >
                 <option value="">No route assigned</option>
+                {form.routeId && !selectedRoute &&
+                  <option value={form.routeId}>{editing.routeId?.name || 'Current route'}</option>}
                 {(routesQuery.data || []).map((r) => (
                   <option key={r._id} value={r._id}>
                     {r.code} — {r.name}

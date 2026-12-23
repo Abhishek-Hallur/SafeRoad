@@ -44,7 +44,7 @@ export function DriverNavigationScreen() {
   const trackingQuery = useQuery({
     queryKey: ['driver', 'live'],
     queryFn: async () => (await api.get('/tracking/live')).data.data,
-    refetchInterval: 4000
+    refetchInterval: 6000
   });
 
   const { bus, trip: activeTrip } = driverAssignment(trackingQuery.data);
@@ -143,7 +143,7 @@ export function DriverNavigationScreen() {
     queryKey: ['trip', activeTrip?._id],
     enabled: Boolean(activeTrip?._id),
     queryFn: async () => (await api.get(`/trips/${activeTrip._id}`)).data.data,
-    refetchInterval: 4000
+    refetchInterval: 6000
   });
 
   const tripAction = useMutation({

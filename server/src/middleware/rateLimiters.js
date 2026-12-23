@@ -13,7 +13,7 @@ function rateLimitHandler(_req, res) {
 
 export const generalApiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: env.isTest ? 5000 : 300,
+  max: env.isTest ? 5000 : 1200,
   standardHeaders: true,
   legacyHeaders: false,
   handler: rateLimitHandler

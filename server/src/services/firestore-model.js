@@ -67,6 +67,23 @@ function matches(document, filter = {}) {
   });
 }
 
+function hasImpossibleFilter(filter = {}) {
+  if (!filter || typeof filter !== 'object') return false;
+  if (Array.isArray(filter.$and) && filter.$and.some(hasImpossibleFilter)) return true;
+  if (Array.isArray(filter.$or) && filter.$or.length > 0 && filter.$or.every(hasImpossibleFilter)) return true;
+  return Object.entries(filter).some(([field, expected]) => {
+    if (field === '$or' || field === '$and') return false;
+    return (
+      expected &&
+      typeof expected === 'object' &&
+      !(expected instanceof Date) &&
+      expected._bsontype !== 'ObjectId' &&
+      Array.isArray(expected.$in) &&
+      expected.$in.length === 0
+    );
+  });
+}
+
 function firestoreFilter(filter) {
   const parts = [];
   for (const [field, expected] of Object.entries(filter)) {
@@ -100,6 +117,8 @@ function firestoreFilter(filter) {
             if (operator === '$regex') return null;
             return null;
           }
+          if (operator === '$in' && (!Array.isArray(value) || value.length === 0 || value.length > 30)) return null;
+          if (operator === '$nin' && (!Array.isArray(value) || value.length === 0 || value.length > 10)) return null;
           const queryValue = Array.isArray(value) ? value.map(plain) : plain(value);
           operatorParts.push(Filter.where(field, opMap[operator], queryValue));
         }
@@ -236,14 +255,23 @@ class FirestoreQuery {
   lean() { this.asLean = true; return this; }
 
   async exec() {
+    if (hasImpossibleFilter(this.filter)) {
+      return this.single ? null : [];
+    }
     const collection = this.model.collection();
     const constraint = firestoreFilter(this.filter);
     const canApplyFilterOnServer = constraint != null || Object.keys(this.filter).length === 0;
+    const orderEntries = Object.entries(this.order);
     let query = constraint ? collection.where(constraint) : collection;
-    let nativeOrder = canApplyFilterOnServer;
-    for (const [field, direction] of Object.entries(this.order)) {
-      if (field.includes('.') || !canApplyFilterOnServer) nativeOrder = false;
-      else query = query.orderBy(field, direction === -1 ? 'desc' : 'asc');
+    // Combining where() with orderBy() can require Firestore composite indexes.
+    // Keep the Firestore filter and sort its matches before taking the requested page.
+    const nativeOrder = canApplyFilterOnServer &&
+      (constraint == null || orderEntries.length === 0) &&
+      orderEntries.every(([field]) => !field.includes('.'));
+    if (nativeOrder) {
+      for (const [field, direction] of orderEntries) {
+        query = query.orderBy(field, direction === -1 ? 'desc' : 'asc');
+      }
     }
     if (nativeOrder && this.offset) query = query.offset(this.offset);
     const effectiveMax = this.single ? 1 : this.max;
@@ -257,10 +285,9 @@ class FirestoreQuery {
       throw error;
     }
     let records = snapshot.docs.map((doc) => ({ _id: doc.id, ...plain(doc.data()) })).filter((doc) => matches(doc, this.filter));
-    if (!nativeOrder || this.offset || this.max || this.populates.length) {
+    if (!nativeOrder) {
       if (Object.keys(this.order).length) records.sort((a, b) => compareDocuments(a, b, this.order));
-      if (!nativeOrder || !this.offset) records = records.slice(this.offset);
-      if (this.max) records = records.slice(0, this.max);
+      records = records.slice(this.offset, effectiveMax ? this.offset + effectiveMax : undefined);
     }
     if (this.single) records = records.slice(0, 1);
     if (this.populates.length) records = await Promise.all(records.map((record) => this.model.populate(record, this.populates)));
@@ -369,6 +396,11 @@ export function createFirestoreModel(mongooseModel, collectionName, relations = 
     findOne(filter = {}) { return new FirestoreQuery(model, filter, true); },
     findById(id) { return new FirestoreQuery(model, { _id: String(id) }, true); },
 
+    async exists(filter = {}) {
+      const doc = await new FirestoreQuery(model, filter, true).select('_id').lean();
+      return doc ? { _id: doc._id } : null;
+    },
+
     async create(input) {
       const document = new mongooseModel(input);
       const now = new Date();
@@ -397,6 +429,7 @@ export function createFirestoreModel(mongooseModel, collectionName, relations = 
     },
 
     async countDocuments(filter = {}) {
+      if (hasImpossibleFilter(filter)) return 0;
       const constraint = firestoreFilter(filter);
       if (constraint) {
         const snapshot = await model.collection().where(constraint).count().get();

@@ -1,8 +1,9 @@
+import { del, put } from '@vercel/blob';
+vi.mock('@vercel/blob', () => ({ put: vi.fn(), del: vi.fn() }));
 import jwt from 'jsonwebtoken';
 import request from 'supertest';
 import { describe, expect, it, vi } from 'vitest';
 import { firebaseTestToken, googleFirebaseTestToken, loginWithFirebase } from './firebase-auth-helpers.js';
-vi.mock('firebase-admin/storage', () => ({ getStorage: vi.fn() }));
 vi.mock('../src/middleware/firebaseIdentity.js', () => ({
   requireFirebaseIdentity(req, _res, next) {
     const [, provider, encodedEmail] = (req.headers.authorization || '').slice('Bearer '.length).split(':');
@@ -437,21 +438,16 @@ describe('Health & Auth API', () => {
   });
 
   it('uploads and removes a profile avatar image', async ({ onTestFinished }) => {
-    const previousBucket = env.FIREBASE_STORAGE_BUCKET;
-    env.FIREBASE_STORAGE_BUCKET = 'saferoad.test';
-    const storage = await import('firebase-admin/storage');
-    const admin = await import('../src/services/firebase-admin.js');
-    const save = vi.fn().mockResolvedValue(undefined);
-    const remove = vi.fn().mockResolvedValue(undefined);
-    const file = vi.fn(() => ({ save, delete: remove }));
-    const mockApp = vi.spyOn(admin, 'getFirebaseAdminApp').mockReturnValue({});
-    const mockStorage = storage.getStorage.mockReturnValue({
-      bucket: name => ({ name, file })
-    });
+    const previousToken = env.BLOB_READ_WRITE_TOKEN;
+    env.BLOB_READ_WRITE_TOKEN = 'test-blob-token';
+    put.mockImplementation(async (objectName) => ({
+      url: `https://test-store.public.blob.vercel-storage.com/${objectName}`
+    }));
+    del.mockResolvedValue(undefined);
     onTestFinished(() => {
-      env.FIREBASE_STORAGE_BUCKET = previousBucket;
-      mockStorage.mockReset();
-      mockApp.mockRestore();
+      env.BLOB_READ_WRITE_TOKEN = previousToken;
+      put.mockReset();
+      del.mockReset();
     });
     await runSeed({ silent: true });
     const loginRes = await loginWithFirebase(request, app, 'claire.parent@saferoad.edu');
@@ -469,10 +465,19 @@ describe('Health & Auth API', () => {
       .attach('avatar', pngBuffer, { filename: 'avatar.png', contentType: 'image/png' });
 
     expect(uploadRes.status).toBe(200);
-    const url = new URL(uploadRes.body.data.user.avatarUrl);
-    expect(url.hostname).toBe('firebasestorage.googleapis.com');
-    expect(decodeURIComponent(url.pathname)).toMatch(/^\/v0\/b\/saferoad[.]test\/o\/avatars\/.+[.]png$/);
-    expect(save).toHaveBeenCalledWith(pngBuffer, expect.objectContaining({ resumable: false }));
+    const uploadedUrl = uploadRes.body.data.user.avatarUrl;
+    const url = new URL(uploadedUrl);
+    expect(url.hostname).toBe('test-store.public.blob.vercel-storage.com');
+    expect(url.pathname).toMatch(/^\/avatars\/.+\.png$/);
+    expect(put).toHaveBeenCalledWith(
+      expect.stringMatching(/^avatars\/.+\.png$/),
+      pngBuffer,
+      expect.objectContaining({
+        access: 'public',
+        contentType: 'image/png',
+        token: 'test-blob-token'
+      })
+    );
 
     const badTypeRes = await request(app)
       .post('/api/v1/auth/me/avatar')
@@ -488,6 +493,6 @@ describe('Health & Auth API', () => {
 
     expect(delRes.status).toBe(200);
     expect(delRes.body.data.user.avatarUrl).toBe('');
-    expect(remove).toHaveBeenCalledWith({ ignoreNotFound: true });
+    expect(del).toHaveBeenCalledWith(uploadedUrl, { token: 'test-blob-token' });
   });
 });

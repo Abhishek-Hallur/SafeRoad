@@ -25,4 +25,6 @@ export const createBusSchema = z.object({
   assignedRouteId: optionalId
 });
 
-export const updateBusSchema = createBusSchema.partial();
+export const updateBusSchema = createBusSchema.extend({
+  status: createBusSchema.shape.status.removeDefault()
+}).partial();

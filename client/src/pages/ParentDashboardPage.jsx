@@ -40,7 +40,7 @@ export function ParentDashboardPage({ showMap = false }) {
   const overview = useQuery({
     queryKey: ['parent', 'overview'],
     queryFn: async ({ signal }) => (await api.get('/parent/overview', { signal })).data.data,
-    refetchInterval: 4000
+    refetchInterval: 6000
   });
   if (overview.isLoading) return <LoadingState rows={3} label="Checking the bus" />;
   if (overview.isError) return <ErrorState title="Could not get bus updates" message={getApiErrorMessage(overview.error)} onRetry={() => overview.refetch()} />;

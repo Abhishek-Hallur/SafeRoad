@@ -48,7 +48,10 @@ export const createStudentSchema = z.object({
   isActive: z.boolean().optional().default(true)
 });
 
-export const updateStudentSchema = createStudentSchema.partial();
+export const updateStudentSchema = createStudentSchema.extend({
+  studentEmail: createStudentSchema.shape.studentEmail.removeDefault(),
+  isActive: createStudentSchema.shape.isActive.removeDefault()
+}).partial();
 
 export const updateParentChildSchema = z.object({
   fullName: z.string().trim().min(2).max(100).optional(),

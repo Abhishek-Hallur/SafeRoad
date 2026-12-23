@@ -1,3 +1,4 @@
+import { Types } from 'mongoose';
 import { Route } from '../models/Route.js';
 import { Bus } from '../models/Bus.js';
 import { ApiError } from '../utils/ApiError.js';
@@ -11,6 +12,7 @@ function normalizeStops(stops) {
     .sort((a, b) => a.order - b.order)
     .map((stop, idx) => ({
       ...stop,
+      _id: stop._id || new Types.ObjectId().toString(),
       order: idx + 1
     }));
 }

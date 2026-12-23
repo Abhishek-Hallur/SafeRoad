@@ -162,6 +162,9 @@ export async function getLiveTrackingData(user) {
   if (['parent', 'student'].includes(user.role)) {
     const children = await listActiveStudentsForAccount(user._id, { select: 'fullName grade routeId pickupStopId dropoffStopId' });
     const routeIds = children.map((c) => c.routeId).filter(Boolean);
+    if (!routeIds.length) {
+      return { buses: [], activeTrips: [], childrenSummary: children };
+    }
     busFilter = { assignedRouteId: { $in: routeIds } };
     tripFilter = { ...tripFilter, routeId: { $in: routeIds } };
     childrenSummary = children;

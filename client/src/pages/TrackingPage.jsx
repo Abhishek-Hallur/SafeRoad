@@ -23,7 +23,7 @@ export function TrackingPage() {
       const res = await api.get('/tracking/live');
       return res.data.data;
     },
-    refetchInterval: 4000
+    refetchInterval: 6000
   });
 
   const buses = trackingQuery.data?.buses || [];
@@ -63,7 +63,7 @@ export function TrackingPage() {
       const res = await api.get(`/trips/${activeTripForBus._id}`);
       return res.data.data;
     },
-    refetchInterval: 4000
+    refetchInterval: 6000
   });
 
   if (trackingQuery.isLoading) {
@@ -212,7 +212,7 @@ export function TrackingPage() {
               />
               <StatCard
                 label="Time to next stop"
-                value={approachingStop ? `${approachingStop.etaMinutes} min` : stopEtas.length && stopEtas.every((stop) => stop.status === 'passed') ? 'Done' : stopEtas.length ? 'Waiting for GPS' : '—'}
+                value={approachingStop ? (approachingStop.etaMinutes != null ? `${approachingStop.etaMinutes} min` : 'Waiting for GPS') : stopEtas.length && stopEtas.every((stop) => stop.status === 'passed') ? 'Done' : stopEtas.length ? 'Waiting for GPS' : '—'}
                 hint={
                   approachingStop
                     ? `${approachingStop.name} (${passedStops}/${stopEtas.length})`
