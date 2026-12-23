@@ -7,9 +7,11 @@ let firestoreReady = false;
 
 export async function connectDb(uri) {
   if (env.DATABASE_PROVIDER === 'firestore' && !env.isTest) {
-    await getFirebaseFirestore().listCollections();
+    // The first real request establishes the connection. Only the health
+    // endpoint needs an extra round trip to verify connectivity.
+    getFirebaseFirestore();
     firestoreReady = true;
-    logger.info({ project: env.FIREBASE_PROJECT_ID }, 'Firebase Firestore connected');
+    logger.info({ project: env.FIREBASE_PROJECT_ID }, 'Firestore client initialized');
     return;
   }
   mongoose.set('strictQuery', true);

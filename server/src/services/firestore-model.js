@@ -259,6 +259,15 @@ class FirestoreQuery {
       return this.single ? null : [];
     }
     const collection = this.model.collection();
+    // Primary keys are also Firestore document IDs. This includes the account
+    // check on every authenticated request. Never bypass additional filters.
+    const id = this.filter._id;
+    if (this.single && !this.offset && Object.keys(this.filter).length === 1 &&
+        typeof id === 'string' && /^[a-f\d]{24}$/i.test(id)) {
+      const doc = await collection.doc(id).get();
+      if (!doc.exists) return null;
+      return this.formatResults([{ _id: doc.id, ...plain(doc.data()) }]);
+    }
     const constraint = firestoreFilter(this.filter);
     const canApplyFilterOnServer = constraint != null || Object.keys(this.filter).length === 0;
     const orderEntries = Object.entries(this.order);
@@ -290,6 +299,10 @@ class FirestoreQuery {
       records = records.slice(this.offset, effectiveMax ? this.offset + effectiveMax : undefined);
     }
     if (this.single) records = records.slice(0, 1);
+    return this.formatResults(records);
+  }
+
+  async formatResults(records) {
     if (this.populates.length) records = await Promise.all(records.map((record) => this.model.populate(record, this.populates)));
     records = records.map((record) => project(record, this.selector, this.model.hiddenFields));
     if (this.asLean) return this.single ? records[0] || null : records;
@@ -431,8 +444,9 @@ export function createFirestoreModel(mongooseModel, collectionName, relations = 
     async countDocuments(filter = {}) {
       if (hasImpossibleFilter(filter)) return 0;
       const constraint = firestoreFilter(filter);
-      if (constraint) {
-        const snapshot = await model.collection().where(constraint).count().get();
+      if (constraint || !Object.keys(filter).length) {
+        const collection = model.collection();
+        const snapshot = await (constraint ? collection.where(constraint) : collection).count().get();
         return snapshot.data().count;
       }
       const snapshot = await model.collection().get();

@@ -13,7 +13,7 @@ export function AppShell() {
 
   const unreadQuery = useQuery({
     queryKey: ['notifications', 'unread-badge'],
-    queryFn: async () => (await api.get('/notifications', { params: { limit: 1 } })).data,
+    queryFn: async () => (await api.get('/notifications', { params: { view: 'unread-count', limit: 1 } })).data,
     refetchInterval: 30000
   });
   const unreadCount = unreadQuery.data?.meta?.unreadCount ?? 0;

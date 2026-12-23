@@ -2,7 +2,6 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import { schoolOptions } from '../api/schoolOptions.js';
-import QRCode from 'qrcode';
 import { BusFront, Plus, QrCode, Search, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useController, useForm } from 'react-hook-form';
@@ -38,6 +37,17 @@ function assignmentId(value) {
   return typeof value === 'string' ? value : value?._id || '';
 }
 
+const driverOptions = {
+  queryKey: ['users', 'drivers-select'],
+  queryFn: ({ signal }) => schoolOptions('/users', {
+    role: 'driver', approvalStatus: 'approved', view: 'picker'
+  }, signal)
+};
+const routeOptions = {
+  queryKey: ['routes', 'school-options'],
+  queryFn: ({ signal }) => schoolOptions('/routes', {}, signal)
+};
+
 export function BusesPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
@@ -67,9 +77,10 @@ export function BusesPage() {
     let active = true;
     setQrDataUrl('');
     if (qrBus?.busNumber) {
-      QRCode.toDataURL(`SAFEROAD:BUS:${qrBus.busNumber}`, { width: 320, margin: 2, errorCorrectionLevel: 'M' })
+      import('qrcode')
+        .then(({ default: QRCode }) => QRCode.toDataURL(`SAFEROAD:BUS:${qrBus.busNumber}`, { width: 320, margin: 2, errorCorrectionLevel: 'M' }))
         .then((value) => { if (active) setQrDataUrl(value); })
-        .catch(() => { if (active) setQrDataUrl(''); });
+        .catch(() => { if (active) setQrDataUrl(null); });
     }
     return () => { active = false; };
   }, [qrBus]);
@@ -89,17 +100,23 @@ export function BusesPage() {
     }
   });
 
-  const driversQuery = useQuery({
-    queryKey: ['users', 'drivers-select'],
+  const driversQuery = useQuery({ ...driverOptions, enabled: canManage && modalOpen });
+  // Only reuse a complete, unfiltered list and preserve its original freshness.
+  const allRoutes = queryClient.getQueryState(['routes', 1, '', '']);
+  const routesQuery = useQuery({
+    ...routeOptions,
     enabled: canManage && modalOpen,
-    queryFn: ({ signal }) => schoolOptions('/users', { role: 'driver', approvalStatus: 'approved' }, signal)
+    initialData: () => !allRoutes?.isInvalidated && allRoutes?.data?.meta?.total === allRoutes?.data?.data?.length
+      ? allRoutes?.data?.data : undefined,
+    initialDataUpdatedAt: allRoutes?.dataUpdatedAt
   });
 
-  const routesQuery = useQuery({
-    queryKey: ['routes', 'school-options'],
-    enabled: canManage && modalOpen,
-    queryFn: ({ signal }) => schoolOptions('/routes', {}, signal)
-  });
+  function prepareForm() {
+    if (!canManage || navigator.connection?.saveData) return;
+    queryClient.prefetchQuery(driverOptions);
+    queryClient.prefetchQuery(routeOptions);
+  }
+  const formEvents = { onFocus: prepareForm, onPointerEnter: prepareForm };
 
   const {
     control,
@@ -233,7 +250,7 @@ export function BusesPage() {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
       <div className="page-header">
         <h1 className="page-title">Buses</h1>
-        <Button onClick={openCreate}><Plus size={18} /> Add bus</Button>
+        <Button {...formEvents} onClick={openCreate}><Plus size={18} /> Add bus</Button>
       </div>
       <SuccessBanner message={banner} onDismiss={() => setBanner('')} />
       {actionError ? <ErrorState title="Could not update bus" message={actionError} /> : null}
@@ -285,7 +302,7 @@ export function BusesPage() {
           description="Add a bus to start assigning drivers, routes, and live trips."
           action={
             canManage ? (
-              <Button onClick={openCreate}>
+              <Button {...formEvents} onClick={openCreate}>
                 <Plus size={16} /> Add bus
               </Button>
             ) : null
@@ -305,7 +322,7 @@ export function BusesPage() {
               <Badge status={bus.status} />
               <div className="school-buttons">
                 <Button variant="secondary" onClick={() => setQrBus(bus)} aria-label={'Show QR code for bus ' + bus.busNumber}><QrCode size={18} /> QR</Button>
-                <Button onClick={() => openEdit(bus)}>Edit</Button>
+                <Button {...formEvents} onClick={() => openEdit(bus)}>Edit</Button>
                 {user.role === 'admin' && <Button variant="ghost" aria-label={'Remove bus ' + bus.busNumber} onClick={() => setDeleteTarget(bus)}><Trash2 size={18} /></Button>}
               </div>
             </div>
@@ -320,7 +337,8 @@ export function BusesPage() {
         subtitle="Print this code and place it inside the matching bus. Drivers scan it before starting a route."
         onClose={() => setQrBus(null)}
       >
-        {qrDataUrl ? <img src={qrDataUrl} alt={`Bus QR code for ${qrBus?.busNumber}`} style={{ display: 'block', width: 240, height: 240, margin: '8px auto', imageRendering: 'pixelated' }} /> : <LoadingState rows={1} label="Creating bus QR code" />}
+        {qrDataUrl === null ? <ErrorState message="Could not create the QR code. Close and reopen it to try again." /> :
+          qrDataUrl ? <img src={qrDataUrl} alt={`Bus QR code for ${qrBus?.busNumber}`} style={{ display: 'block', width: 240, height: 240, margin: '8px auto', imageRendering: 'pixelated' }} /> : <LoadingState rows={1} label="Creating bus QR code" />}
         <p style={{ textAlign: 'center', color: 'var(--text-secondary)', margin: 0 }}>Bus number: <strong>{qrBus?.busNumber}</strong></p>
         <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-caption)' }}>This code confirms the bus number. Keep it inside the bus; it is not a login code.</p>
         <Button type="button" variant="secondary" disabled={!qrDataUrl} onClick={printBusQr}>Print QR code</Button>

@@ -5,10 +5,17 @@ import { ProtectedRoute, getHomeRouteForRole } from './components/ProtectedRoute
 import { LoadingState } from './components/StateBlocks.jsx';
 import { useAuth } from './context/AuthContext.jsx';
 
-const LandingPage = lazy(() =>
+// Fetch only the requested screen's code alongside Firebase session restoration.
+// ProtectedRoute still controls rendering and all private data requests.
+function initialPage(path, load) {
+  if (path.test(window.location.pathname)) load().catch(() => {});
+  return lazy(load);
+}
+
+const LandingPage = initialPage(/^\/$/, () =>
   import('./pages/LandingPage.jsx').then((m) => ({ default: m.LandingPage }))
 );
-const LoginPage = lazy(() =>
+const LoginPage = initialPage(/^\/(login|register|forgot-password|reset-password)(\/|$)/, () =>
   import('./pages/AuthPages.jsx').then((m) => ({ default: m.LoginPage }))
 );
 const RegisterPage = lazy(() =>
@@ -21,7 +28,7 @@ const ResetPasswordPage = lazy(() =>
   import('./pages/AuthPages.jsx').then((m) => ({ default: m.ResetPasswordPage }))
 );
 
-const ParentDashboardPage = lazy(() =>
+const ParentDashboardPage = initialPage(/^\/(parent|student)\/(dashboard|location)\/?$/, () =>
   import('./pages/ParentDashboardPage.jsx').then((m) => ({ default: m.ParentDashboardPage }))
 );
 const ParentComplaintsScreen = lazy(() =>
@@ -31,7 +38,7 @@ const ParentProfileScreen = lazy(() =>
   import('./pages/ParentScreens.jsx').then((m) => ({ default: m.ParentProfileScreen }))
 );
 
-const DriverNavigationScreen = lazy(() =>
+const DriverNavigationScreen = initialPage(/^\/driver\//, () =>
   import('./pages/DriverScreens.jsx').then((m) => ({ default: m.DriverNavigationScreen }))
 );
 const DriverIssuesScreen = lazy(() =>
@@ -50,14 +57,14 @@ const AdminStudentsScreen = lazy(() =>
 const AdminIssuesScreen = lazy(() =>
   import('./pages/AdminScreens.jsx').then((m) => ({ default: m.AdminIssuesScreen }))
 );
-const DashboardPage = lazy(() =>
+const DashboardPage = initialPage(/^\/dashboard\/?$/, () =>
   import('./pages/DashboardPage.jsx').then((m) => ({ default: m.DashboardPage }))
 );
 
-const BusesPage = lazy(() =>
+const BusesPage = initialPage(/^\/buses\/?$/, () =>
   import('./pages/BusesPage.jsx').then((m) => ({ default: m.BusesPage }))
 );
-const RoutesPage = lazy(() =>
+const RoutesPage = initialPage(/^\/routes(\/|$)/, () =>
   import('./pages/RoutesPage.jsx').then((m) => ({ default: m.RoutesPage }))
 );
 const RouteDetailPage = lazy(() =>
@@ -69,7 +76,7 @@ const TripsPage = lazy(() =>
 const TripDetailPage = lazy(() =>
   import('./pages/TripsPage.jsx').then((m) => ({ default: m.TripDetailPage }))
 );
-const StudentsPage = lazy(() =>
+const StudentsPage = initialPage(/^\/roster\/?$/, () =>
   import('./pages/StudentsPage.jsx').then((m) => ({ default: m.StudentsPage }))
 );
 const DriversPage = lazy(() =>

@@ -25,6 +25,24 @@ export async function listUsers(query) {
     filter.$or = [{ name: regex }, { email: regex }, { phone: regex }];
   }
 
+  // Assignment forms need names and email addresses, not driver trip histories.
+  if (query.view === 'picker') {
+    const options = User.find(filter).select('_id name email').sort({ createdAt: -1 });
+    if (env.DATABASE_PROVIDER === 'firestore') {
+      // Filtered Firestore results are already sorted in memory by the adapter.
+      const matches = await options.lean();
+      return {
+        items: matches.slice(skip, skip + limit),
+        meta: buildPaginationMeta({ page, limit, total: matches.length })
+      };
+    }
+    const [items, total] = await Promise.all([
+      options.skip(skip).limit(limit).lean(),
+      User.countDocuments(filter)
+    ]);
+    return { items, meta: buildPaginationMeta({ page, limit, total }) };
+  }
+
   const usersPromise = env.DATABASE_PROVIDER === 'firestore'
     // Firestore needs a composite index for role + createdAt. Filter by role on
     // the server, then sort and page here so the admin picker still works even

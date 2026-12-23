@@ -1,7 +1,7 @@
 import { startAuthentication } from '@simplewebauthn/browser';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Clock, MapPin, Plus, QrCode, Trash2 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { api, getApiErrorMessage, resolveAssetUrl } from '../api/client.js';
 import { Badge } from '../components/Badge.jsx';
 import { Button } from '../components/Button.jsx';
@@ -9,12 +9,13 @@ import { Card } from '../components/Card.jsx';
 import { ChangePasswordCard } from '../components/ChangePasswordCard.jsx';
 import { BusScanModal } from '../components/BusScanModal.jsx';
 import { DriverPasskeyCard } from '../components/DriverPasskeyCard.jsx';
-import { FleetMap } from '../components/FleetMap.jsx';
 import { Input, Select, Textarea } from '../components/FormFields.jsx';
 import { Modal } from '../components/Modal.jsx';
 import { ProfileAvatar } from '../components/ProfileAvatar.jsx';
 import { EmptyState, ErrorState, LoadingState, SuccessBanner } from '../components/StateBlocks.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
+
+const FleetMap = lazy(() => import('../components/FleetMap.jsx').then(m => ({ default: m.FleetMap })));
 
 const boardingLabels = { pending: 'Waiting', checked_in: 'At pickup', picked_up: 'On bus', dropped_off: 'Got off', absent: 'Absent' };
 const nextStatus = { pending: 'checked_in', checked_in: 'picked_up', picked_up: 'dropped_off' };
@@ -311,9 +312,11 @@ export function DriverNavigationScreen() {
       {route && <details className="school-panel ride-details" onToggle={e => setMapOpen(e.currentTarget.open)}>
         <summary><MapPin size={20} />View map and stops</summary>
         {mapOpen && <>
-          <FleetMap showLegend={false} buses={canUpdateBoarding && bus ? [{ ...bus, isDelayed: activeTrip.status === 'delayed' }] : []}
-            route={route} studentLocations={studentLocations} stopEtas={stopEtas}
-            highlightStopIds={nextStop ? [String(nextStop.stopId || nextStop._id)] : []} height="320px" />
+          <Suspense fallback={<LoadingState rows={4} label="Loading route map" />}>
+            <FleetMap showLegend={false} buses={canUpdateBoarding && bus ? [{ ...bus, isDelayed: activeTrip.status === 'delayed' }] : []}
+              route={route} studentLocations={studentLocations} stopEtas={stopEtas}
+              highlightStopIds={nextStop ? [String(nextStop.stopId || nextStop._id)] : []} height="320px" />
+          </Suspense>
           {route.stops?.map(stop => {
             const eta = stopEtas.find(item => String(item.stopId) === String(stop._id));
             return <div className="school-line" key={stop._id}><strong>{stop.order}. {stop.name}</strong>

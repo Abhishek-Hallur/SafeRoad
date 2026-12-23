@@ -22,6 +22,10 @@ export async function createNotificationsForUsers(recipientIds, payload) {
 
 export async function listUserNotifications(userId, query) {
   const { page, limit, skip } = parsePagination(query);
+  if (query.view === 'unread-count') {
+    const unreadCount = await Notification.countDocuments({ recipientId: userId, isRead: false });
+    return { items: [], meta: { unreadCount } };
+  }
   const filter = { recipientId: userId };
 
   if (typeof query.isRead === 'boolean') {

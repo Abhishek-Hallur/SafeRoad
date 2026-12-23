@@ -3,6 +3,7 @@ import { strongPasswordSchema } from './auth.validator.js';
 import { baseListQuerySchema } from './common.validator.js';
 
 export const userListQuerySchema = baseListQuerySchema.extend({
+  view: z.enum(['picker']).optional(),
   role: z.enum(['parent', 'student', 'driver', 'manager', 'admin']).optional(),
   approvalStatus: z.enum(['pending', 'approved', 'rejected', 'suspended']).optional(),
   isActive: z

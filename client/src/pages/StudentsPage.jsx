@@ -82,7 +82,7 @@ export function StudentsPage() {
 
   const parentsQuery = useQuery({
     queryKey: ['users', 'parents-select'],
-    queryFn: ({ signal }) => schoolOptions('/users', { role: 'parent', approvalStatus: 'approved' }, signal),
+    queryFn: ({ signal }) => schoolOptions('/users', { role: 'parent', approvalStatus: 'approved', view: 'picker' }, signal),
     enabled: modalOpen && parentLinkOpen && !transportSetupOpen
   });
 

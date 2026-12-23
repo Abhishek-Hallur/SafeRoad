@@ -10,6 +10,13 @@ vi.mock('../src/services/firebase-admin.js', () => ({
   getFirebaseFirestore: () => ({
     collection: (name) => {
       const makeQuery = (state = { where: null, orders: [], offset: null, limit: null }) => ({
+        doc(id) {
+          return { async get() {
+            mockState.calls.push({ op: 'doc', id });
+            const record = mockState.docs.find(row => row._id === id);
+            return { exists: Boolean(record), id, data: () => record };
+          } };
+        },
         where(constraint) {
           mockState.calls.push({ op: 'where', name, constraint });
           return makeQuery({ ...state, where: constraint });
@@ -78,6 +85,21 @@ describe('firestore-model adapter', () => {
       { _id: '3', busNumber: 'B-02', status: 'inactive', driverId: 'd1', assignedRouteId: 'r3' },
       { _id: '4', busNumber: 'B-04', status: 'active', driverId: 'd1', assignedRouteId: 'r4' }
     ];
+  });
+
+  it('uses a single aggregate for the complete list count without downloading records', async () => {
+    expect(await TestBus.countDocuments()).toBe(4);
+    expect(mockState.calls.map(call => call.op)).toEqual(['count']);
+  });
+
+  it('uses direct document reads for single IDs without skipping field selection or other filters', async () => {
+    const id = '1234567890abcdef12345678';
+    mockState.docs[0]._id = id;
+    expect(await TestBus.findById(id).select('busNumber').lean()).toEqual({ _id: id, busNumber: 'B-03' });
+    expect(await TestBus.findById('111111111111111111111111').lean()).toBeNull();
+    expect(mockState.calls.map(call => call.op)).toEqual(['doc', 'doc']);
+    expect(await TestBus.findOne({ _id: id, driverId: 'other' }).lean()).toBeNull();
+    expect(mockState.calls.some(call => call.op === 'where')).toBe(true);
   });
 
   it('supports Model.exists()', async () => {

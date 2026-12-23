@@ -199,12 +199,7 @@ export function LandingPage() {
         {/* Hero Area */}
         <section className="school-hero">
           <div className="landing-container school-hero__content">
-            <motion.div
-              className="school-hero__copy"
-              initial={{ opacity: 0, y: 14 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-            >
+            <div className="school-hero__copy">
               <span className="tracko-eyebrow">
                 <ShieldCheck size={16} strokeWidth={2} aria-hidden="true" />
                 School bus updates for your family
@@ -235,7 +230,7 @@ export function LandingPage() {
                 <span><CheckCircle2 size={15} aria-hidden="true" /> Pickup alerts</span>
                 <span><Bell size={15} aria-hidden="true" /> School news</span>
               </div>
-            </motion.div>
+            </div>
           </div>
         </section>
 

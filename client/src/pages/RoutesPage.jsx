@@ -1,5 +1,4 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { motion } from 'framer-motion';
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -11,20 +10,21 @@ import {
   Search,
   Trash2
 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { lazy, Suspense, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, extractApiFieldErrors, getApiErrorMessage } from '../api/client.js';
 import { Badge } from '../components/Badge.jsx';
 import { Button } from '../components/Button.jsx';
 import { Card, StatCard } from '../components/Card.jsx';
-import { StudentLocationPicker } from '../components/StudentLocationPicker.jsx';
-import { FleetMap } from '../components/FleetMap.jsx';
 import { Input, Select, Textarea } from '../components/FormFields.jsx';
 import { Modal } from '../components/Modal.jsx';
 import { Pagination } from '../components/Pagination.jsx';
 import { EmptyState, ErrorState, LoadingState, SuccessBanner } from '../components/StateBlocks.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useDebounce } from '../hooks/useDebounce.js';
+
+const StudentLocationPicker = lazy(() => import('../components/StudentLocationPicker.jsx').then(m => ({ default: m.StudentLocationPicker })));
+const FleetMap = lazy(() => import('../components/FleetMap.jsx').then(m => ({ default: m.FleetMap })));
 
 let stopClientSeq = 1;
 const makeStopCid = () => `stop-cid-${stopClientSeq++}`;
@@ -213,17 +213,12 @@ export function RoutesPage() {
       ) : (
         <>
           <div className="grid-2">
-            {routes.map((route, idx) => {
+            {routes.map((route) => {
               const sortedStops = [...(route.stops || [])].sort((a, b) => a.order - b.order);
               const isMorning = route.direction === 'morning_pickup';
 
               return (
-                <motion.div
-                  key={route._id}
-                  initial={{ opacity: 0, y: 12 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.25, delay: Math.min(idx * 0.04, 0.24), ease: [0.22, 1, 0.36, 1] }}
-                >
+                <div key={route._id}>
                   <Card interactive style={{ display: 'flex', flexDirection: 'column', gap: 14, height: '100%' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
                       <div style={{ minWidth: 0 }}>
@@ -339,7 +334,7 @@ export function RoutesPage() {
                       </Link>
                     </div>
                   </Card>
-                </motion.div>
+                </div>
               );
             })}
           </div>
@@ -390,8 +385,10 @@ export function RoutesPage() {
               setForm({ ...form, stops: form.stops.filter(stop => stop !== current) });
             }}><Trash2 size={17} /></Button>}
           </div>
-          <StudentLocationPicker key={current._cid} label="Mark the stop" value={current.lat == null ? null : current}
-            center={form.stops[activeStop - 1]} onChange={changeStop} />
+          <Suspense fallback={<LoadingState rows={2} label="Loading map" />}>
+            <StudentLocationPicker key={current._cid} label="Mark the stop" value={current.lat == null ? null : current}
+              center={form.stops[activeStop - 1]} onChange={changeStop} />
+          </Suspense>
           <div className="school-buttons">
             {activeStop < form.stops.length - 1 && <Button variant="secondary" onClick={() => setActiveStop(activeStop + 1)}>Next stop</Button>}
             <Button type="submit" loading={createMutation.isPending}>Save route</Button>
@@ -511,15 +508,17 @@ export function RouteDetailPage() {
       <div className="grid-split">
         <Card style={{ padding: 10 }}>
           <div style={{ position: 'relative', borderRadius: 16, overflow: 'hidden' }}>
-            <FleetMap
-              route={route}
-              height={460}
-              onPickCoordinates={
-                canManage
-                  ? ({ lat, lng }) => setNewStop((prev) => ({ ...prev, lat, lng }))
-                  : undefined
-              }
-            />
+            <Suspense fallback={<LoadingState rows={6} label="Loading route map" />}>
+              <FleetMap
+                route={route}
+                height={460}
+                onPickCoordinates={
+                  canManage
+                    ? ({ lat, lng }) => setNewStop((prev) => ({ ...prev, lat, lng }))
+                    : undefined
+                }
+              />
+            </Suspense>
           </div>
           {canManage ? (
             <div
@@ -600,9 +599,11 @@ export function RouteDetailPage() {
                   value={newStop.name}
                   onChange={(e) => setNewStop({ ...newStop, name: e.target.value })}
                 />
-                <StudentLocationPicker key={sortedStops.length} label="Mark the stop"
-                  value={newStop.lat == null ? null : newStop} center={sortedStops.at(-1)}
-                  onChange={location => setNewStop(prev => ({ ...prev, ...location }))} />
+                <Suspense fallback={<LoadingState rows={2} label="Loading map" />}>
+                  <StudentLocationPicker key={sortedStops.length} label="Mark the stop"
+                    value={newStop.lat == null ? null : newStop} center={sortedStops.at(-1)}
+                    onChange={location => setNewStop(prev => ({ ...prev, ...location }))} />
+                </Suspense>
                 <div className="grid-2">
                   <Input
                     label="Minutes from start"

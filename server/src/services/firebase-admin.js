@@ -1,6 +1,6 @@
 import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import { getFirestore } from 'firebase-admin/firestore';
+import { initializeFirestore } from 'firebase-admin/firestore';
 import { env } from '../config/env.js';
 import { ApiError } from '../utils/ApiError.js';
 
@@ -22,6 +22,8 @@ export function getFirebaseAdminAuth() {
   return getAuth(getFirebaseAdminApp());
 }
 
+let firestore;
 export function getFirebaseFirestore() {
-  return getFirestore(getFirebaseAdminApp());
+  // Avoid starting the gRPC stack on a cold function for ordinary reads.
+  return firestore ??= initializeFirestore(getFirebaseAdminApp(), { preferRest: true });
 }

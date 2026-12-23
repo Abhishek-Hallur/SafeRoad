@@ -231,6 +231,24 @@ describe('Fleet, Trips, Parent Scoping, and RBAC', () => {
       .set('Authorization', `Bearer ${claire.token}`);
     expect(notifRes.status).toBe(200);
     expect(notifRes.body.meta.unreadCount).toBeGreaterThanOrEqual(2);
+    const badge = await request(app).get('/api/v1/notifications?view=unread-count')
+      .set('Authorization', `Bearer ${claire.token}`).expect(200);
+    expect(badge.body.data).toEqual([]);
+    expect(badge.body.meta.unreadCount).toBe(notifRes.body.meta.unreadCount);
+  });
+
+  it('returns paged assignment options only to school staff, without trip data', async () => {
+    await runSeed({ silent: true });
+    const manager = await loginAs('manager@saferoad.edu');
+    const parent = await loginAs('claire.parent@saferoad.edu');
+    for (const role of ['parent', 'driver']) {
+      const url = `/api/v1/users?view=picker&role=${role}&approvalStatus=approved&limit=1`;
+      await request(app).get(url).set('Authorization', `Bearer ${parent.token}`).expect(403);
+      const { body } = await request(app).get(url).set('Authorization', `Bearer ${manager.token}`).expect(200);
+      expect(body.data).toHaveLength(1);
+      expect(Object.keys(body.data[0]).sort()).toEqual(['_id', 'email', 'name']);
+      expect(body.meta.totalPages).toBe(body.meta.total);
+    }
   });
 
   it('allows manager to create routes/buses and resolve incidents, while only admin can manage users/settings', async () => {

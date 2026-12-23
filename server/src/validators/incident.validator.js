@@ -39,6 +39,7 @@ export const updateIncidentStatusSchema = z.object({
 });
 
 export const notificationListQuerySchema = baseListQuerySchema.extend({
+  view: z.enum(['unread-count']).optional(),
   isRead: z
     .enum(['true', 'false'])
     .optional()
