@@ -37,6 +37,7 @@ export const register = asyncHandler(async (req, res) => {
 
 export const firebaseSession = asyncHandler(async (req, res) => {
   const result = await authService.getUserByFirebaseIdentity({
+    initialList: req.body?.initialList,
     uid: req.firebaseIdentity.uid,
     email: req.firebaseIdentity.email,
     emailVerified: req.firebaseIdentity.email_verified,
@@ -45,7 +46,10 @@ export const firebaseSession = asyncHandler(async (req, res) => {
     name: req.firebaseIdentity.name
   });
   setRefreshCookie(res, result.refreshToken);
-  return sendSuccess(res, { user: result.user, accessToken: result.accessToken });
+  res.set('Cache-Control', 'private, no-store');
+  return sendSuccess(res, {
+    user: result.user, accessToken: result.accessToken, initialList: result.initialList
+  });
 });
 
 export const migrateFirebaseAccount = asyncHandler(async (req, res) => {

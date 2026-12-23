@@ -13,6 +13,8 @@ import { ApiError } from '../utils/ApiError.js';
 import { normalizeIndianMobile } from '../utils/indianPhone.js';
 import { generateOpaqueToken, hashToken, signAccessToken } from '../utils/tokens.js';
 import { deleteStoredImage, saveUploadedImage } from './file-storage.service.js';
+import { listBuses } from './bus.service.js';
+import { listRoutes } from './route.service.js';
 
 const BCRYPT_ROUNDS = 10;
 
@@ -110,7 +112,27 @@ export async function registerUser({ name, email, firebaseUid, phone, applicantT
   return { user: sanitizeUser(user), ...tokens };
 }
 
-export async function getUserByFirebaseIdentity({ uid, email, emailVerified, authTime, name }) {
+// Read the first page while issuing tokens, only after the normal account checks.
+// A slow or unavailable list must not prevent sign-in. The page can fetch it itself.
+async function initialTransportList(user, name) {
+  if (user.approvalStatus !== 'approved' || !['manager', 'admin'].includes(user.role)) return;
+  if (name !== 'buses' && name !== 'routes') return;
+  const read = name === 'routes' ? listRoutes : listBuses;
+  let timer;
+  try {
+    const result = await Promise.race([
+      read(user, { page: 1, limit: 8 }),
+      new Promise(resolve => { timer = setTimeout(resolve, 750); })
+    ]);
+    if (result) return { name, data: result.items, meta: result.meta };
+  } catch (error) {
+    logger.warn({ list: name, code: error.code }, 'Initial list unavailable, using normal page request');
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function getUserByFirebaseIdentity({ uid, email, emailVerified, authTime, name, initialList }) {
   const normalizedEmail = String(email || '').trim().toLowerCase();
   let user = await User.findOne({ firebaseUid: uid }).lean();
   if (!user && emailVerified && email) {
@@ -158,8 +180,8 @@ export async function getUserByFirebaseIdentity({ uid, email, emailVerified, aut
       Number(authTime) < Math.floor(new Date(user.approvalReviewedAt).getTime() / 1000)) {
     throw new ApiError(403, 'SIGN_IN_AGAIN', 'Your account was approved. Please sign in again.');
   }
-  const tokens = await issueAuthTokens(user);
-  return { user: sanitizeUser(user), ...tokens };
+  const [tokens, list] = await Promise.all([issueAuthTokens(user), initialTransportList(user, initialList)]);
+  return { user: sanitizeUser(user), ...tokens, initialList: list };
 }
 
 export async function migrateLegacyAccount({ email, password }) {

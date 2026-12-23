@@ -27,7 +27,8 @@ async function getSafeRoadSession(firebaseUser) {
 
   const request = (async () => {
     const idToken = await firebaseUser.getIdToken();
-    const res = await api.post('/auth/firebase/session', {}, {
+    const initialList = /^\/(routes|buses)\/?$/.exec(window.location.pathname)?.[1];
+    const res = await api.post('/auth/firebase/session', { initialList }, {
       headers: { Authorization: `Bearer ${idToken}` }
     });
     return res.data.data;
@@ -54,9 +55,13 @@ export function AuthProvider({ children }) {
     const session = await getSafeRoadSession(firebaseUser);
     if (firebaseAuth?.currentUser?.uid !== firebaseUser.uid) throw new Error('Please sign in again.');
     setAccessToken(session.accessToken);
+    const list = session.initialList;
+    if (list && ['routes', 'buses'].includes(list.name) && list.meta?.limit === 8 && list.meta.page === 1) {
+      queryClient.setQueryData([list.name, 1, '', ''], { data: list.data, meta: list.meta });
+    }
     setUser(session.user);
     return session.user;
-  }, []);
+  }, [queryClient]);
 
   useEffect(() => {
     registerUnauthorizedHandler(clearSession);

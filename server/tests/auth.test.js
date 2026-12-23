@@ -21,9 +21,50 @@ import { app } from '../src/app.js';
 import { runSeed } from '../src/scripts/seed.js';
 import { Student } from '../src/models/Student.js';
 import { Notification } from '../src/models/Notification.js';
+import { Route } from '../src/models/Route.js';
+import { User } from '../src/models/User.js';
 import { env } from '../src/config/env.js';
 
 describe('Health & Auth API', () => {
+  it('only includes the requested first transport page for approved staff', async () => {
+    await runSeed({ silent: true });
+    const session = (email, initialList) => request(app).post('/api/v1/auth/firebase/session')
+      .set('Authorization', `Bearer ${firebaseTestToken(email)}`).send({ initialList }).expect(200);
+    const manager = 'manager@saferoad.edu';
+    await loginWithFirebase(request, app, manager);
+    for (const name of ['buses', 'routes']) {
+      const response = await session(manager, name);
+      expect(response.headers['cache-control']).toContain('no-store');
+      const { initialList, accessToken } = response.body.data;
+      const direct = await request(app).get(`/api/v1/${name}?limit=8`)
+        .set('Authorization', `Bearer ${accessToken}`).expect(200);
+      expect(initialList).toEqual({ name, ...direct.body });
+    }
+    expect((await session(manager, 'users')).body.data.initialList).toBeUndefined();
+    for (const email of ['claire.parent@saferoad.edu', 'marcus.driver@saferoad.edu']) {
+      await loginWithFirebase(request, app, email);
+      expect((await session(email, 'routes')).body.data.initialList).toBeUndefined();
+    }
+    await User.updateOne({ email: manager }, { $set: { approvalStatus: 'pending' } });
+    expect((await session(manager, 'buses')).body.data.initialList).toBeUndefined();
+  });
+
+  it('still signs in if the optional first page is unavailable', async () => {
+    await runSeed({ silent: true });
+    const email = 'manager@saferoad.edu';
+    await loginWithFirebase(request, app, email);
+    const query = vi.spyOn(Route, 'find').mockImplementationOnce(() => { throw new Error('offline'); });
+    try {
+      const response = await request(app).post('/api/v1/auth/firebase/session')
+        .set('Authorization', `Bearer ${firebaseTestToken(email)}`).send({ initialList: 'routes' }).expect(200);
+      expect(query).toHaveBeenCalledOnce();
+      expect(response.body.data.accessToken).toBeTruthy();
+      expect(response.body.data.initialList).toBeUndefined();
+    } finally {
+      query.mockRestore();
+    }
+  });
+
   it('returns 200 on /api/v1/health when connected', async () => {
     const res = await request(app).get('/api/v1/health');
     expect(res.status).toBe(200);
