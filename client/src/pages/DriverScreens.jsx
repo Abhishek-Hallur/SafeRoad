@@ -6,6 +6,7 @@ import {
   Clock,
   Fingerprint,
   MapPin,
+  MessageCircle,
   Plus,
   QrCode,
   RefreshCw,
@@ -685,6 +686,11 @@ export function DriverNavigationScreen() {
           ) : null}
         </details>
       ) : null}
+
+      {/* 4. Get help */}
+      <Link to="/driver/issues" className="btn btn-secondary">
+        <MessageCircle size={18} aria-hidden="true" /> Any issue? Get help
+      </Link>
 
       <Modal isOpen={!!change} title={change?.name || 'Student'} onClose={closeDialog}>
         {error}
