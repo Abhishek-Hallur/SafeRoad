@@ -13,7 +13,7 @@ import { ThemeToggle } from '../components/ThemeToggle.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { firebaseAuth, getFirebaseAuthMessage, requireFirebaseAuth } from '../firebase.js';
 
-const emailField = z.string().trim().email('Enter your email address').toLowerCase();
+const emailField = z.string().trim().min(1, 'Enter your email address').email('Enter a valid email address').toLowerCase();
 const loginSchema = z.object({ email: emailField, password: z.string().min(1, 'Enter your password') });
 const accountFields = {
   name: z.string().trim().min(2, 'Enter your full name').max(80),
@@ -200,10 +200,10 @@ export function RegisterPage({ portal }) {
           <Input label="Child’s class" placeholder="For example, 5 A" error={errors.childClass?.message} {...register('childClass')} />
         </>}
         <label className="auth-consent">
-          <input type="checkbox" {...register('consent')} />
+          <input type="checkbox" aria-invalid={Boolean(errors.consent)} aria-describedby={errors.consent ? 'consent-error' : undefined} {...register('consent')} />
           {driver ? 'I agree that the school can check my licence.' : 'I am the parent or guardian. I agree that the school can link my account to my child.'}
         </label>
-        {errors.consent && <span className="field-error" role="alert">{errors.consent.message}</span>}
+        {errors.consent && <span id="consent-error" className="field-error" role="alert">{errors.consent.message}</span>}
         {error && <span className="field-error" role="alert">{error}</span>}
         <Button type="submit" size="lg" loading={isSubmitting} disabled={googleBusy}>Send request to school</Button>
       </form>
@@ -251,7 +251,7 @@ export function ForgotPasswordPage() {
         </div>
       ) : null}
       <form noValidate onSubmit={handleSubmit(onSubmit)} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <Input label="Email" type="email" error={errors.email?.message} {...register('email')} />
+        <Input label="Email" type="email" autoComplete="email" error={errors.email?.message} {...register('email')} />
         <Button
           type="submit"
           variant="primary"

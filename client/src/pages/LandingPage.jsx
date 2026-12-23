@@ -206,7 +206,7 @@ export function LandingPage() {
               </span>
 
               <h1 className="font-display school-hero__title">
-                A safe school bus trip, <span className="tracko-hero-highlight">from pickup to drop-off.</span>
+                A safe school bus trip, <span className="tracko-hero-highlight">from pickup to <span style={{ whiteSpace: 'nowrap' }}>drop-off.</span></span>
               </h1>
 
               <p className="school-hero__description">
