@@ -215,7 +215,8 @@
   .ride-home {gap:12px}
   .ride-home .welcome {padding:18px;min-height:0}
   .ride-home .welcome::after,[data-theme="dark"] .ride-home .welcome::after {width:40%;aspect-ratio:1.65;inset:0 0 auto auto;mask-image:linear-gradient(to right,transparent,black 28%),linear-gradient(to top,transparent,black 25%);mask-composite:intersect;background-size:auto 246%;background-position:68% top}
-  .ride-home .welcome strong,.ride-home .welcome h1 {display:block;max-width:63%}
+  .ride-home .welcome>div>strong,.ride-home .welcome>div>h1 {display:block;max-width:63%}
+  .ride-home .welcome .driver-step strong {max-width:none}
   .ride-home .welcome h1 {font-size:1.4rem}
   .ride-home .welcome .btn,.ride-student .school-buttons {width:100%}
   .ride-student .school-buttons:has(.btn:only-child) {width:auto}
@@ -232,6 +233,14 @@
 /* Driver dashboard & QR scanners */
 .driver-hero-meta {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .driver-hero-actions {margin-top:14px}
+.driver-steps {display:grid;gap:8px;margin-top:12px}
+.driver-step {display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:var(--paper);border:var(--panel-edge)}
+.driver-step>svg {flex-shrink:0}
+.driver-step>svg.is-done {color:var(--emerald-ink, #047857)}
+.driver-step>svg.is-pending {color:var(--text-muted)}
+.driver-step>span {flex:1;min-width:0}
+.driver-step strong {display:block;font-size:.94rem;color:var(--text-primary)}
+.driver-step small {margin-top:1px;font-size:.8rem}
 .driver-stats {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
 .driver-stat {display:flex;align-items:center;gap:12px;padding:14px 16px;min-width:0}
 .driver-stat>svg {color:var(--primary-ink);flex-shrink:0}

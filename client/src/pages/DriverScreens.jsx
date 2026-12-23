@@ -362,7 +362,7 @@ export function DriverNavigationScreen() {
       <SuccessBanner message={banner} onDismiss={() => setBanner('')} />
       {!change && !finishOpen && !delayModalOpen && !addStudentsOpen && error}
 
-      {/* 1. QR Check-in to bus */}
+      {/* 1. Bus Check-in / Active Trip Control */}
       <section className={canUpdateBoarding ? 'school-panel ride-brief' : 'welcome'}>
         <div>
           <div className="driver-hero-meta">
@@ -371,31 +371,29 @@ export function DriverNavigationScreen() {
           </div>
           <h1>
             {!bus && !activeTrip
-              ? 'Scan bus QR'
+              ? 'No bus assigned'
               : !activeTrip
-                ? `Check in to Bus ${bus.busNumber}`
+                ? `Bus ${bus.busNumber} ready`
                 : scheduled
-                  ? busScanConfirmed
-                    ? hasPasskey
-                      ? `Bus ${bus.busNumber} checked`
-                      : `Bus ${bus.busNumber} checked — set up phone`
-                    : `Scan QR to check in to Bus ${bus.busNumber}`
+                  ? busScanConfirmed && hasPasskey
+                    ? 'Ready to start trip'
+                    : 'Start your trip'
                   : nextStop
                     ? `Next stop · ${nextStop.name}`
                     : 'Last stop reached'}
           </h1>
           <p>
             {!activeTrip
-              ? 'No trip scheduled right now. You can scan the bus QR sticker anytime.'
+              ? 'No trip scheduled right now. You can still scan the bus QR sticker below.'
               : scheduled
                 ? activeTrip.scheduledStartAt
                   ? `Scheduled · ${new Date(activeTrip.scheduledStartAt).toLocaleString('en-IN', {
                       dateStyle: 'short',
                       timeStyle: 'short'
                     })}`
-                  : 'Scan the sticker inside your bus to start.'
+                  : 'Complete the 2 quick checks below to start.'
                 : [
-                    gpsState.status === 'live' ? gpsState.message : 'Live GPS active',
+                    gpsState.status === 'live' ? gpsState.message : 'Trip active',
                     nextStop?.etaMinutes != null && `ETA ${nextStop.etaMinutes} min`,
                     activeTrip.status === 'delayed' &&
                       (activeTrip.delayMinutes ? `Delayed ${activeTrip.delayMinutes} min` : 'Delayed')
@@ -404,10 +402,63 @@ export function DriverNavigationScreen() {
                     .join(' · ')}
           </p>
 
+          {scheduled ? (
+            <div className="driver-steps" aria-label="Trip start steps">
+              <div className="driver-step">
+                <CheckCircle2
+                  size={18}
+                  aria-hidden="true"
+                  className={busScanConfirmed ? 'is-done' : 'is-pending'}
+                />
+                <span>
+                  <strong>1. Scan bus QR</strong>
+                  <small>{busScanConfirmed ? `Bus ${bus?.busNumber} verified` : 'Scan sticker or enter code'}</small>
+                </span>
+                <Button
+                  size="sm"
+                  variant={busScanConfirmed ? 'secondary' : 'primary'}
+                  onClick={() => setBusScanOpen(true)}
+                >
+                  <QrCode size={16} aria-hidden="true" />
+                  {busScanConfirmed ? 'Re-scan' : 'Scan'}
+                </Button>
+              </div>
+              <div className="driver-step">
+                <CheckCircle2
+                  size={18}
+                  aria-hidden="true"
+                  className={hasPasskey ? 'is-done' : 'is-pending'}
+                />
+                <span>
+                  <strong>2. Phone check-in</strong>
+                  <small>
+                    {devices.isLoading
+                      ? 'Checking…'
+                      : devices.isError
+                        ? 'Could not check phone'
+                        : hasPasskey
+                          ? 'Ready (face, fingerprint, or PIN)'
+                          : 'Set up once below'}
+                  </small>
+                </span>
+                {devices.isError ? (
+                  <Button size="sm" variant="secondary" onClick={() => devices.refetch()}>
+                    Retry
+                  </Button>
+                ) : hasPasskey ? (
+                  <Badge tone="green">Ready</Badge>
+                ) : (
+                  <Badge status="pending" />
+                )}
+              </div>
+            </div>
+          ) : null}
+
           <div className="school-buttons driver-hero-actions">
-            {scheduled && busScanConfirmed && hasPasskey ? (
+            {scheduled ? (
               <Button
                 size="lg"
+                disabled={!busScanConfirmed || !hasPasskey}
                 loading={tripAction.isPending}
                 onClick={() =>
                   tripAction.mutate({ action: 'start', tripId: activeTrip._id, busNumber: bus?.busNumber })
@@ -415,33 +466,38 @@ export function DriverNavigationScreen() {
               >
                 <CheckCircle2 size={19} aria-hidden="true" /> Start trip
               </Button>
-            ) : null}
-
-            <Button
-              size={scheduled && !busScanConfirmed ? 'lg' : 'md'}
-              variant={scheduled && !busScanConfirmed ? 'primary' : 'secondary'}
-              onClick={() => setBusScanOpen(true)}
-            >
-              <QrCode size={19} aria-hidden="true" />
-              {busScanConfirmed ? 'Bus verified · Scan again' : 'Scan bus QR'}
-            </Button>
-
-            {canUpdateBoarding ? (
+            ) : canUpdateBoarding ? (
               <>
+                <Button size="lg" variant="primary" onClick={() => setFinishOpen(true)}>
+                  <CheckCircle2 size={19} aria-hidden="true" /> Finish trip
+                </Button>
+                <Button variant="secondary" onClick={() => setDelayModalOpen(true)}>
+                  <Clock size={18} aria-hidden="true" /> Bus is late
+                </Button>
+                <Button variant="secondary" onClick={() => setBusScanOpen(true)}>
+                  <QrCode size={18} aria-hidden="true" /> Scan bus QR
+                </Button>
                 {gpsState.status === 'error' ? (
                   <Button variant="secondary" onClick={() => setGpsRetryTick((n) => n + 1)}>
                     <RefreshCw size={17} aria-hidden="true" /> Retry GPS
                   </Button>
                 ) : null}
-                <Button variant="secondary" onClick={() => setDelayModalOpen(true)}>
-                  <Clock size={18} aria-hidden="true" /> Bus is late
-                </Button>
-                <Button variant="primary" onClick={() => setFinishOpen(true)}>
-                  Finish trip
-                </Button>
               </>
-            ) : null}
+            ) : (
+              <Button size="lg" variant="primary" onClick={() => setBusScanOpen(true)}>
+                <QrCode size={19} aria-hidden="true" /> Scan bus QR
+              </Button>
+            )}
           </div>
+          {scheduled && (!busScanConfirmed || !hasPasskey) ? (
+            <small style={{ marginTop: 8 }}>
+              {!busScanConfirmed && !hasPasskey
+                ? 'Do step 1 and step 2 above to unlock Start trip. Finish trip appears after you start.'
+                : !busScanConfirmed
+                  ? 'Scan the bus QR (step 1) to unlock Start trip.'
+                  : 'Set up your phone below (step 2) to unlock Start trip.'}
+            </small>
+          ) : null}
           {canUpdateBoarding && gpsState.status === 'error' ? (
             <small role="alert" style={{ marginTop: 8, color: 'var(--danger-ink, #991b1b)' }}>
               {gpsState.message}
@@ -735,6 +791,13 @@ export function DriverNavigationScreen() {
 
       <Modal isOpen={finishOpen} title="Have you reached the last stop?" onClose={closeDialog}>
         {error}
+        {tripDetailQuery.isError ? (
+          <ErrorState
+            title="Could not refresh student list"
+            message="Reload the list before finishing this trip."
+            onRetry={() => tripDetailQuery.refetch()}
+          />
+        ) : null}
         <p>
           {onBusCount
             ? `${onBusCount} still marked on the bus. Check the student list before you finish.`
