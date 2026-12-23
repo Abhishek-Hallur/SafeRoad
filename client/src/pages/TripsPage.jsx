@@ -408,6 +408,8 @@ export function TripsPage() {
 }
 
 export function TripDetailPage() {
+  const { user } = useAuth();
+  const isDriver = user?.role === 'driver';
   const { id } = useParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -547,7 +549,12 @@ export function TripDetailPage() {
         </div>
 
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {trip.status === 'scheduled' ? (
+          {isDriver && ['scheduled', 'in_progress', 'delayed'].includes(trip.status) ? (
+            <Link to="/driver/navigation" className="btn btn-primary">
+              <Navigation size={16} /> Open My Bus &amp; Scanner
+            </Link>
+          ) : null}
+          {!isDriver && trip.status === 'scheduled' ? (
             <Button onClick={() => startMutation.mutate()} loading={startMutation.isPending}>
               <Play size={16} /> Start Trip
             </Button>
@@ -557,13 +564,15 @@ export function TripDetailPage() {
               <Button variant="danger" onClick={() => setDelayModalOpen(true)}>
                 <Clock size={16} /> Flag Delay
               </Button>
-              <Button
-                variant="primary"
-                onClick={() => setConfirmCompleteOpen(true)}
-                loading={completeMutation.isPending}
-              >
-                <CheckCircle2 size={16} /> Complete Trip
-              </Button>
+              {!isDriver ? (
+                <Button
+                  variant="primary"
+                  onClick={() => setConfirmCompleteOpen(true)}
+                  loading={completeMutation.isPending}
+                >
+                  <CheckCircle2 size={16} /> Complete Trip
+                </Button>
+              ) : null}
             </>
           ) : null}
         </div>

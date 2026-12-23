@@ -1,4 +1,4 @@
-import { Bell, BusFront, House, MapPinned, Users, UserCheck, MessageCircle, User } from 'lucide-react';
+import { Bell, BusFront, ClipboardList, House, MapPinned, Users, UserCheck, MessageCircle, User } from 'lucide-react';
 import { Suspense, useEffect, useRef } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { ThemeToggle } from './ThemeToggle.jsx';
@@ -17,6 +17,7 @@ const transport = [['/buses', 'Buses'], ['/drivers', 'Drivers'], ['/routes', 'Ro
 
 const driverTabs = [
   ['/driver/navigation', 'My bus', BusFront],
+  ['/trips', 'Trips', ClipboardList],
   ['/driver/issues', 'Get help', MessageCircle],
   ['/driver/profile', 'Profile', User]
 ];

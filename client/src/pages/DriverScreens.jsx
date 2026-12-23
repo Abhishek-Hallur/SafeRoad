@@ -1,7 +1,22 @@
 import { startAuthentication } from '@simplewebauthn/browser';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Clock, MapPin, Plus, QrCode, Trash2 } from 'lucide-react';
+import {
+  BusFront,
+  CheckCircle2,
+  ClipboardList,
+  Clock,
+  Fingerprint,
+  MapPin,
+  MessageCircle,
+  Plus,
+  QrCode,
+  RefreshCw,
+  ScanLine,
+  Trash2,
+  Users
+} from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api, getApiErrorMessage, resolveAssetUrl } from '../api/client.js';
 import { Badge } from '../components/Badge.jsx';
 import { Button } from '../components/Button.jsx';
@@ -13,21 +28,37 @@ import { Input, Select, Textarea } from '../components/FormFields.jsx';
 import { Modal } from '../components/Modal.jsx';
 import { ProfileAvatar } from '../components/ProfileAvatar.jsx';
 import { EmptyState, ErrorState, LoadingState, SuccessBanner } from '../components/StateBlocks.jsx';
+import { StudentScanModal } from '../components/StudentScanModal.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 
-const FleetMap = lazy(() => import('../components/FleetMap.jsx').then(m => ({ default: m.FleetMap })));
+const FleetMap = lazy(() => import('../components/FleetMap.jsx').then((m) => ({ default: m.FleetMap })));
 
-const boardingLabels = { pending: 'Waiting', checked_in: 'At pickup', picked_up: 'On bus', dropped_off: 'Got off', absent: 'Absent' };
+const boardingLabels = {
+  pending: 'Waiting',
+  checked_in: 'At pickup',
+  picked_up: 'On bus',
+  dropped_off: 'Got off',
+  absent: 'Absent'
+};
 const nextStatus = { pending: 'checked_in', checked_in: 'picked_up', picked_up: 'dropped_off' };
+const MANIFEST_FILTERS = [
+  ['all', 'All'],
+  ['pending', 'Waiting'],
+  ['checked_in', 'At pickup'],
+  ['picked_up', 'On bus'],
+  ['dropped_off', 'Got off'],
+  ['absent', 'Absent']
+];
 
 function driverAssignment(data) {
   const trips = data?.activeTrips || [];
-  const current = trips.find(t => ['in_progress', 'delayed'].includes(t.status));
-  const scheduled = trips.filter(t => t.status === 'scheduled')
-    .sort((a,b) => new Date(a.scheduledStartAt) - new Date(b.scheduledStartAt));
+  const current = trips.find((t) => ['in_progress', 'delayed'].includes(t.status));
+  const scheduled = trips
+    .filter((t) => t.status === 'scheduled')
+    .sort((a, b) => new Date(a.scheduledStartAt) - new Date(b.scheduledStartAt));
   const trip = current || scheduled[0];
   const bus = trip
-    ? data.buses?.find(b => String(b._id) === String(trip.busId?._id || trip.busId)) ||
+    ? data.buses?.find((b) => String(b._id) === String(trip.busId?._id || trip.busId)) ||
       (trip.busId?.busNumber ? trip.busId : null) ||
       data?.buses?.[0] ||
       null
@@ -45,7 +76,9 @@ export function DriverNavigationScreen() {
   const [delayReason, setDelayReason] = useState('');
   const [delayErrors, setDelayErrors] = useState({});
   const [busScanOpen, setBusScanOpen] = useState(false);
+  const [studentScanOpen, setStudentScanOpen] = useState(false);
   const [checkedBus, setCheckedBus] = useState(null);
+  const [gpsRetryTick, setGpsRetryTick] = useState(0);
 
   const trackingQuery = useQuery({
     queryKey: ['driver', 'live'],
@@ -54,18 +87,22 @@ export function DriverNavigationScreen() {
   });
 
   const { bus, trip: activeTrip } = driverAssignment(trackingQuery.data);
-  const [mapOpen, setMapOpen] = useState(false);
+  const [mapOpen, setMapOpen] = useState(true);
   const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
   const [change, setChange] = useState(null);
   const [finishOpen, setFinishOpen] = useState(false);
-  const busScanConfirmed = !!checkedBus && checkedBus.tripId === activeTrip?._id &&
-    checkedBus.busId === bus?._id && checkedBus.number === bus?.busNumber;
+  const busScanConfirmed =
+    !!checkedBus &&
+    checkedBus.tripId === activeTrip?._id &&
+    checkedBus.busId === bus?._id &&
+    checkedBus.number === bus?.busNumber;
   const scheduled = activeTrip?.status === 'scheduled';
   const devices = useQuery({
     queryKey: ['driver', 'passkeys'],
-    queryFn: async () => (await api.get('/auth/passkeys')).data.data,
-    enabled: scheduled
+    queryFn: async () => (await api.get('/auth/passkeys')).data.data
   });
+
   useEffect(() => {
     setCheckedBus(null);
     setBusScanOpen(false);
@@ -74,12 +111,23 @@ export function DriverNavigationScreen() {
     setChange(null);
     setActionError('');
     setSearch('');
+    setStatusFilter('all');
   }, [activeTrip?._id, bus?._id, bus?.busNumber, scheduled]);
-  const confirmAssignedBus = useCallback(() => {
-    setCheckedBus({ tripId: activeTrip?._id, busId: bus?._id, number: bus?.busNumber });
-    setBusScanOpen(false);
-  }, [activeTrip?._id, bus?._id, bus?.busNumber]);
-  const [gpsState, setGpsState] = useState({ status: 'idle', message: 'Location sharing starts when you start a route.' });
+
+  const confirmAssignedBus = useCallback(
+    (scannedCode) => {
+      const targetBus = scannedCode || bus?.busNumber;
+      setCheckedBus({ tripId: activeTrip?._id, busId: bus?._id, number: targetBus });
+      setBusScanOpen(false);
+      setBanner(targetBus ? `Bus ${targetBus} verified.` : 'Bus QR verified.');
+    },
+    [activeTrip?._id, bus?._id, bus?.busNumber]
+  );
+
+  const [gpsState, setGpsState] = useState({
+    status: 'idle',
+    message: 'Location sharing starts when you start a route.'
+  });
   const locationRequestInFlight = useRef(false);
 
   useEffect(() => {
@@ -116,9 +164,23 @@ export function DriverNavigationScreen() {
               speedKmh: coords.speed == null ? null : Math.min(140, Math.max(0, coords.speed * 3.6)),
               heading: coords.heading == null ? null : coords.heading
             });
-            if (mounted) setGpsState({ status: 'live', message: `Live location shared · ${new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}` });
+            if (mounted) {
+              setGpsState({
+                status: 'live',
+                message: `Live location shared · ${new Date().toLocaleTimeString('en-IN', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                  second: '2-digit'
+                })}`
+              });
+            }
           } catch (error) {
-            if (mounted) setGpsState({ status: 'error', message: getApiErrorMessage(error, 'Could not send GPS location. Check your internet and retry.') });
+            if (mounted) {
+              setGpsState({
+                status: 'error',
+                message: getApiErrorMessage(error, 'Could not send GPS location. Check your internet and retry.')
+              });
+            }
           } finally {
             locationRequestInFlight.current = false;
           }
@@ -126,11 +188,12 @@ export function DriverNavigationScreen() {
         (error) => {
           locationRequestInFlight.current = false;
           if (!mounted) return;
-          const message = error.code === error.PERMISSION_DENIED
-            ? 'Location permission is off. Allow location in your browser to share the bus position.'
-            : error.code === error.POSITION_UNAVAILABLE
-              ? 'Device GPS is not available. SafeRoad will try again.'
-              : 'GPS took too long to respond. SafeRoad will try again.';
+          const message =
+            error.code === error.PERMISSION_DENIED
+              ? 'Location permission is off. Allow location in your browser to share the bus position.'
+              : error.code === error.POSITION_UNAVAILABLE
+                ? 'Device GPS is not available. SafeRoad will try again.'
+                : 'GPS took too long to respond. SafeRoad will try again.';
           setGpsState({ status: 'error', message });
         },
         { enableHighAccuracy: true, maximumAge: 2000, timeout: 10000 }
@@ -143,7 +206,7 @@ export function DriverNavigationScreen() {
       mounted = false;
       window.clearInterval(interval);
     };
-  }, [activeTrip?._id, activeTrip?.status]);
+  }, [activeTrip?._id, activeTrip?.status, gpsRetryTick]);
 
   const tripDetailQuery = useQuery({
     queryKey: ['trip', activeTrip?._id],
@@ -173,18 +236,20 @@ export function DriverNavigationScreen() {
       if (variables.action === 'start') setBanner('Checked in. Your route has started.');
       if (variables.action === 'complete') setBanner('Checked out. Your route is finished.');
     },
-    onError: (err) => setActionError(err?.name === 'NotAllowedError'
-      ? 'The phone check was cancelled. Try again and confirm with face, fingerprint, or device PIN.'
-      : getApiErrorMessage(err, 'Could not update route'))
+    onError: (err) =>
+      setActionError(
+        err?.name === 'NotAllowedError'
+          ? 'The phone check was cancelled. Try again and confirm with face, fingerprint, or device PIN.'
+          : getApiErrorMessage(err, 'Could not update route')
+      )
   });
 
   const delayMutation = useMutation({
-    mutationFn: async () => {
-      return api.patch(`/trips/${activeTrip._id}/delay`, {
+    mutationFn: async () =>
+      api.patch(`/trips/${activeTrip._id}/delay`, {
         delayMinutes: Number(delayMinutes),
         delayReason
-      });
-    },
+      }),
     onSuccess: () => {
       setActionError('');
       setDelayModalOpen(false);
@@ -216,9 +281,10 @@ export function DriverNavigationScreen() {
   });
 
   const rosterMutation = useMutation({
-    mutationFn: ({ studentId, remove = false }) => remove
-      ? api.delete(`/trips/${activeTrip._id}/students/${studentId}`)
-      : api.post(`/trips/${activeTrip._id}/students`, { studentId }),
+    mutationFn: ({ studentId, remove = false }) =>
+      remove
+        ? api.delete(`/trips/${activeTrip._id}/students/${studentId}`)
+        : api.post(`/trips/${activeTrip._id}/students`, { studentId }),
     onSuccess: (_, variables) => {
       setActionError('');
       setBanner(variables.remove ? 'Student removed from this trip list.' : 'Student added to this trip list.');
@@ -246,171 +312,599 @@ export function DriverNavigationScreen() {
   const totalStudents = studentCheckins.length;
   const checkedInCount = studentCheckins.filter((entry) => entry.status === 'checked_in').length;
   const onBusCount = studentCheckins.filter((entry) => entry.status === 'picked_up').length;
+  const droppedOffCount = studentCheckins.filter((entry) => entry.status === 'dropped_off').length;
   const absentCount = studentCheckins.filter((entry) => entry.status === 'absent').length;
   const remainingCount = studentCheckins.filter((entry) => entry.status === 'pending').length;
   const canUpdateBoarding = ['in_progress', 'delayed'].includes(activeTrip?.status);
-  const studentLocations = studentCheckins.map((entry) => {
-    const student = entry.studentId;
-    if (!student || typeof student !== 'object') return null;
-    const personalLocation = route?.direction === 'afternoon_dropoff'
-      ? student.dropoffLocation || student.pickupLocation
-      : student.pickupLocation || student.dropoffLocation;
-    const stopId = entry.stopId || (route?.direction === 'afternoon_dropoff'
-      ? student.dropoffStopId || student.pickupStopId
-      : student.pickupStopId || student.dropoffStopId);
-    const stop = route?.stops?.find((item) => String(item._id) === String(stopId));
-    const location = personalLocation || stop || null;
-    return location ? {
-      name: student.fullName,
-      address: personalLocation?.address,
-      stopName: stop?.name,
-      lat: location.lat,
-      lng: location.lng,
-      status: entry.status,
-      statusLabel: boardingLabels[entry.status] || 'Waiting'
-    } : null;
-  }).filter(Boolean);
+  const studentLocations = studentCheckins
+    .map((entry) => {
+      const student = entry.studentId;
+      if (!student || typeof student !== 'object') return null;
+      const personalLocation =
+        route?.direction === 'afternoon_dropoff'
+          ? student.dropoffLocation || student.pickupLocation
+          : student.pickupLocation || student.dropoffLocation;
+      const stopId =
+        entry.stopId ||
+        (route?.direction === 'afternoon_dropoff'
+          ? student.dropoffStopId || student.pickupStopId
+          : student.pickupStopId || student.dropoffStopId);
+      const stop = route?.stops?.find((item) => String(item._id) === String(stopId));
+      const location = personalLocation || stop || null;
+      return location
+        ? {
+            name: student.fullName,
+            address: personalLocation?.address,
+            stopName: stop?.name,
+            lat: location.lat,
+            lng: location.lng,
+            status: entry.status,
+            statusLabel: boardingLabels[entry.status] || 'Waiting'
+          }
+        : null;
+    })
+    .filter(Boolean);
 
-  const needsSetup = scheduled && devices.data?.length === 0;
-  const filtered = studentCheckins.filter(({ studentId }) =>
-    (studentId?.fullName || '').toLowerCase().includes(search.trim().toLowerCase()));
+  const hasPasskey = Boolean(devices.data?.length);
+  const needsSetup = scheduled && devices.isSuccess && !hasPasskey;
+  const filtered = studentCheckins.filter(({ studentId, status }) => {
+    const matchesStatus = statusFilter === 'all' || (status || 'pending') === statusFilter;
+    const needle = search.trim().toLowerCase();
+    const matchesSearch =
+      !needle ||
+      (studentId?.fullName || '').toLowerCase().includes(needle) ||
+      (studentId?.studentCode || '').toLowerCase().includes(needle);
+    return matchesStatus && matchesSearch;
+  });
   const mark = (studentId, status) => checkinMutation.mutate({ tripId: activeTrip._id, studentId, status });
   const error = actionError && <ErrorState title="Please try again" message={actionError} />;
-  function closeDialog() { setActionError(''); setChange(null); setFinishOpen(false); }
+  function closeDialog() {
+    setActionError('');
+    setChange(null);
+    setFinishOpen(false);
+  }
 
   return (
     <div className="school-home ride-home">
       <SuccessBanner message={banner} onDismiss={() => setBanner('')} />
       {!change && !finishOpen && !delayModalOpen && !addStudentsOpen && error}
-      {!bus && !activeTrip ? <EmptyState title="No bus assigned yet"
-        description="Ask the school office for your bus and trip time." /> :
-        <section className={canUpdateBoarding ? 'school-panel ride-brief' : 'welcome'}>
-          <div>
-            <strong>{bus ? 'Bus ' + bus.busNumber : 'My bus'}{route?.name && ' · ' + route.name}</strong>
-            <h1>{!activeTrip ? 'No trip right now' : scheduled ?
-              (needsSetup ? 'Set up your phone' : busScanConfirmed ? 'Bus confirmed' : 'Check your bus') :
-              (nextStop ? 'Next stop · ' + nextStop.name : 'Last stop reached')}</h1>
-            {!activeTrip && <p>Your next trip will appear here when the school adds it.</p>}
-            {scheduled && <p>{activeTrip.scheduledStartAt && new Date(activeTrip.scheduledStartAt).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' })}</p>}
-            {scheduled && !needsSetup && (busScanConfirmed ?
-              <Button size="lg" loading={tripAction.isPending} onClick={() => tripAction.mutate({ action: 'start', tripId: activeTrip._id, busNumber: bus.busNumber })}>
+
+      {/* Hero assignment & scanner actions — ALWAYS exposes scanner */}
+      <section className={canUpdateBoarding ? 'school-panel ride-brief' : 'welcome'}>
+        <div>
+          <div className="driver-hero-meta">
+            <strong>
+              {bus ? `Bus ${bus.busNumber}` : 'My bus'}
+              {route?.name ? ` · ${route.name}` : ''}
+            </strong>
+            {activeTrip ? <Badge status={activeTrip.status} /> : <Badge status="inactive" />}
+          </div>
+          <h1>
+            {!bus && !activeTrip
+              ? 'No bus assigned yet'
+              : !activeTrip
+                ? 'Ready for your next trip'
+                : scheduled
+                  ? busScanConfirmed
+                    ? hasPasskey
+                      ? 'Ready to start trip'
+                      : 'Bus confirmed — set up phone'
+                    : 'Scan your bus to start'
+                  : nextStop
+                    ? `Next stop · ${nextStop.name}`
+                    : 'Last stop reached'}
+          </h1>
+          <p>
+            {!bus && !activeTrip
+              ? 'Ask the school office to assign your bus and route. You can still test the bus QR scanner below.'
+              : !activeTrip
+                ? [
+                    bus?.plateNumber && `Plate ${bus.plateNumber}`,
+                    bus?.capacity && `${bus.capacity} seats`,
+                    route?.stops?.length ? `${route.stops.length} stops` : 'No trip scheduled yet'
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')
+                : scheduled
+                  ? activeTrip.scheduledStartAt
+                    ? `Scheduled · ${new Date(activeTrip.scheduledStartAt).toLocaleString('en-IN', {
+                        dateStyle: 'short',
+                        timeStyle: 'short'
+                      })}`
+                    : 'Complete both checks below to start the trip.'
+                  : [
+                      nextStop?.address,
+                      nextStop?.etaMinutes != null && `About ${nextStop.etaMinutes} min`,
+                      activeTrip.status === 'delayed' &&
+                        (activeTrip.delayMinutes ? `Running ${activeTrip.delayMinutes} min late` : 'Running late')
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+          </p>
+
+          <div className="school-buttons driver-hero-actions">
+            {scheduled && busScanConfirmed && hasPasskey ? (
+              <Button
+                size="lg"
+                loading={tripAction.isPending}
+                onClick={() =>
+                  tripAction.mutate({ action: 'start', tripId: activeTrip._id, busNumber: bus?.busNumber })
+                }
+              >
                 Check in &amp; start trip
-              </Button> :
-              <Button size="lg" disabled={!bus?.busNumber || devices.isLoading || devices.isError} onClick={() => setBusScanOpen(true)}>
-                <QrCode size={21} />Scan bus sticker
-              </Button>)}
-            {canUpdateBoarding && <p>{[nextStop?.address, nextStop?.etaMinutes != null && 'About ' + nextStop.etaMinutes + ' min',
-              activeTrip.status === 'delayed' && 'Running late'].filter(Boolean).join(' · ')}</p>}
+              </Button>
+            ) : null}
+
+            <Button
+              size={scheduled && !busScanConfirmed ? 'lg' : 'md'}
+              variant={scheduled && !busScanConfirmed ? 'primary' : 'secondary'}
+              onClick={() => setBusScanOpen(true)}
+            >
+              <QrCode size={19} aria-hidden="true" />
+              {busScanConfirmed ? 'Bus verified · Re-scan' : 'Scan bus QR'}
+            </Button>
+
+            {activeTrip ? (
+              <Button
+                size="md"
+                variant={canUpdateBoarding ? 'primary' : 'secondary'}
+                onClick={() => setStudentScanOpen(true)}
+              >
+                <ScanLine size={19} aria-hidden="true" />
+                Scan student QR
+              </Button>
+            ) : null}
+
+            {canUpdateBoarding ? (
+              <Button variant="secondary" onClick={() => setDelayModalOpen(true)}>
+                <Clock size={18} aria-hidden="true" /> Bus is late
+              </Button>
+            ) : null}
           </div>
-        </section>}
-      {scheduled && (needsSetup ? <DriverPasskeyCard /> : devices.isError ?
-        <ErrorState title="Could not check your phone" message={getApiErrorMessage(devices.error)} onRetry={() => devices.refetch()} /> :
-        <small>{busScanConfirmed ? 'Confirm with your face, fingerprint or phone PIN. Allow location when asked.' : 'Scan the code inside your bus or type the number on the sticker.'}</small>)}
-      {canUpdateBoarding && <div className="school-panel school-line ride-tools">
-        <div><strong>{gpsState.status === 'live' ? 'Location sharing is on' : 'Bus location'}</strong>
-          <small role={gpsState.status === 'error' ? 'alert' : undefined}>{gpsState.message}</small>
         </div>
-        <Button variant="secondary" onClick={() => setDelayModalOpen(true)}><Clock size={18} />Bus is late</Button>
-        <Button variant="secondary" onClick={() => setFinishOpen(true)}>Finish trip</Button>
-        <small>Keep this page open to share location. Use your phone only when parked.</small>
-      </div>}
-      {route && <details className="school-panel ride-details" onToggle={e => setMapOpen(e.currentTarget.open)}>
-        <summary><MapPin size={20} />View map and stops</summary>
-        {mapOpen && <>
-          <Suspense fallback={<LoadingState rows={4} label="Loading route map" />}>
-            <FleetMap showLegend={false} buses={canUpdateBoarding && bus ? [{ ...bus, isDelayed: activeTrip.status === 'delayed' }] : []}
-              route={route} studentLocations={studentLocations} stopEtas={stopEtas}
-              highlightStopIds={nextStop ? [String(nextStop.stopId || nextStop._id)] : []} height="320px" />
-          </Suspense>
-          {route.stops?.map(stop => {
-            const eta = stopEtas.find(item => String(item.stopId) === String(stop._id));
-            return <div className="school-line" key={stop._id}><strong>{stop.order}. {stop.name}</strong>
-              <small>{stop.address}</small>
-              {eta?.status === 'passed' ? 'Passed' : eta?.etaMinutes != null && eta.etaMinutes + ' min'}
-            </div>;
-          })}
-        </>}
-      </details>}
-      {tripDetailQuery.isLoading ? <LoadingState rows={2} label="Getting names" /> : tripDetailQuery.isError ?
-        <ErrorState title="Could not get student names" message={getApiErrorMessage(tripDetailQuery.error)} onRetry={() => tripDetailQuery.refetch()} /> :
-        activeTrip && <section className="school-panel ride-list">
-          <div className="school-line">
-            <div><h2>Students ({totalStudents})</h2>
-              {canUpdateBoarding && <small aria-live="polite">{onBusCount} on bus · {checkedInCount} at pickup · {remainingCount} waiting · {absentCount} absent · {totalStudents - onBusCount - checkedInCount - remainingCount - absentCount} got off</small>}
-            </div>
-            {scheduled && <Button variant="secondary" onClick={() => setAddStudentsOpen(true)}><Plus size={18} />Add student</Button>}
+      </section>
+
+      {/* Quick status KPI strip */}
+      <div className="driver-stats" aria-label="Driver status summary">
+        <div className="school-panel driver-stat">
+          <BusFront size={19} aria-hidden="true" />
+          <div>
+            <strong>{bus ? bus.busNumber : 'Unassigned'}</strong>
+            <small>{bus?.plateNumber || 'Assigned bus'}</small>
           </div>
-          {(totalStudents > 6 || search) && <div className="school-line"><Input type="search" label="Find a student" placeholder="Type a name" value={search} onChange={e => setSearch(e.target.value)} /></div>}
-          {!filtered.length && <div className="school-line">{search ? 'No match. Try another name.' : 'No students on this trip yet.'}</div>}
+        </div>
+        <div className="school-panel driver-stat">
+          <MapPin size={19} aria-hidden="true" />
+          <div>
+            <strong>{route?.stops?.length || 0} stops</strong>
+            <small>{route?.code || 'No route yet'}</small>
+          </div>
+        </div>
+        <div className="school-panel driver-stat">
+          <Users size={19} aria-hidden="true" />
+          <div>
+            <strong>{activeTrip ? `${onBusCount}/${totalStudents}` : '0'}</strong>
+            <small>{activeTrip ? 'Students on bus' : 'No active trip'}</small>
+          </div>
+        </div>
+        <Link to="/driver/profile" className="school-panel driver-stat">
+          <Fingerprint size={19} aria-hidden="true" />
+          <div>
+            <strong>
+              {devices.isLoading
+                ? 'Checking…'
+                : devices.isError
+                  ? 'Retry'
+                  : hasPasskey
+                    ? 'Ready'
+                    : 'Set up'}
+            </strong>
+            <small>Phone check-in</small>
+          </div>
+        </Link>
+      </div>
+
+      {/* Quick actions bar */}
+      <div className="driver-quick-bar" role="navigation" aria-label="Driver quick tools">
+        <button type="button" className="school-panel driver-quick-btn" onClick={() => setBusScanOpen(true)}>
+          <QrCode size={18} aria-hidden="true" />
+          <span>Bus QR Scanner</span>
+        </button>
+        {activeTrip ? (
+          <button type="button" className="school-panel driver-quick-btn" onClick={() => setStudentScanOpen(true)}>
+            <ScanLine size={18} aria-hidden="true" />
+            <span>Student Scanner</span>
+          </button>
+        ) : null}
+        <Link to="/trips" className="school-panel driver-quick-btn">
+          <ClipboardList size={18} aria-hidden="true" />
+          <span>Trip History</span>
+        </Link>
+        <Link to="/driver/issues" className="school-panel driver-quick-btn">
+          <MessageCircle size={18} aria-hidden="true" />
+          <span>Report Problem</span>
+        </Link>
+      </div>
+
+      {/* Pre-trip checklist when scheduled */}
+      {scheduled ? (
+        <section className="school-panel driver-checklist" aria-label="Pre-trip checklist">
+          <div className="school-line">
+            <div>
+              <h2>Before you start</h2>
+              <small>Complete both steps, then tap Check in &amp; start trip.</small>
+            </div>
+          </div>
+          <div className="school-line">
+            <div>
+              <strong className="driver-check-title">
+                <CheckCircle2
+                  size={18}
+                  aria-hidden="true"
+                  className={busScanConfirmed ? 'is-done' : 'is-pending'}
+                />
+                1. Scan bus sticker {bus?.busNumber ? `(${bus.busNumber})` : ''}
+              </strong>
+              <small>
+                {busScanConfirmed
+                  ? `Bus ${bus?.busNumber} is verified for this trip.`
+                  : 'Use the camera, upload a QR image, or enter the code next to the sticker.'}
+              </small>
+            </div>
+            <Button
+              size="sm"
+              variant={busScanConfirmed ? 'secondary' : 'primary'}
+              onClick={() => setBusScanOpen(true)}
+            >
+              <QrCode size={16} aria-hidden="true" />
+              {busScanConfirmed ? 'Scan again' : 'Scan now'}
+            </Button>
+          </div>
+          <div className="school-line">
+            <div>
+              <strong className="driver-check-title">
+                <CheckCircle2
+                  size={18}
+                  aria-hidden="true"
+                  className={hasPasskey ? 'is-done' : 'is-pending'}
+                />
+                2. Confirm phone check-in
+              </strong>
+              <small>
+                {devices.isLoading
+                  ? 'Checking saved devices…'
+                  : devices.isError
+                    ? getApiErrorMessage(devices.error, 'Could not check your phone.')
+                    : hasPasskey
+                      ? 'Your phone is ready for face, fingerprint, or PIN check-in.'
+                      : 'Register face, fingerprint, or device PIN below before starting.'}
+              </small>
+            </div>
+            {devices.isError ? (
+              <Button size="sm" variant="secondary" onClick={() => devices.refetch()}>
+                Retry
+              </Button>
+            ) : hasPasskey ? (
+              <Badge tone="green">Ready</Badge>
+            ) : (
+              <Badge status="pending" />
+            )}
+          </div>
+        </section>
+      ) : null}
+
+      {needsSetup ? <DriverPasskeyCard /> : null}
+
+      {canUpdateBoarding ? (
+        <div className="school-panel school-line ride-tools">
+          <div>
+            <strong>{gpsState.status === 'live' ? 'Location sharing is on' : 'Bus location'}</strong>
+            <small role={gpsState.status === 'error' ? 'alert' : undefined}>{gpsState.message}</small>
+          </div>
+          {gpsState.status === 'error' ? (
+            <Button variant="secondary" onClick={() => setGpsRetryTick((n) => n + 1)}>
+              <RefreshCw size={17} aria-hidden="true" /> Retry GPS
+            </Button>
+          ) : null}
+          <Button variant="secondary" onClick={() => setDelayModalOpen(true)}>
+            <Clock size={18} aria-hidden="true" /> Bus is late
+          </Button>
+          <Button variant="primary" onClick={() => setFinishOpen(true)}>
+            Finish trip
+          </Button>
+          <small>Keep this page open to share location. Use your phone only when parked.</small>
+        </div>
+      ) : null}
+
+      {/* Route Map & Stops — open by default */}
+      {route ? (
+        <details
+          open={mapOpen}
+          className="school-panel ride-details"
+          onToggle={(e) => setMapOpen(e.currentTarget.open)}
+        >
+          <summary>
+            <MapPin size={20} aria-hidden="true" />
+            Route map and stops ({route.stops?.length || 0})
+          </summary>
+          {mapOpen ? (
+            <>
+              <div style={{ padding: '0 14px 14px' }}>
+                <Suspense fallback={<LoadingState rows={4} label="Loading route map" />}>
+                  <FleetMap
+                    showLegend={false}
+                    buses={canUpdateBoarding && bus ? [{ ...bus, isDelayed: activeTrip?.status === 'delayed' }] : []}
+                    route={route}
+                    studentLocations={studentLocations}
+                    stopEtas={stopEtas}
+                    highlightStopIds={nextStop ? [String(nextStop.stopId || nextStop._id)] : []}
+                    height="320px"
+                  />
+                </Suspense>
+              </div>
+              {(route.stops || []).map((stop) => {
+                const eta = stopEtas.find((item) => String(item.stopId) === String(stop._id));
+                return (
+                  <div className="school-line" key={stop._id}>
+                    <div>
+                      <strong>
+                        {stop.order}. {stop.name}
+                      </strong>
+                      {stop.address ? <small>{stop.address}</small> : null}
+                    </div>
+                    {eta?.status === 'passed' ? (
+                      <Badge status="completed" />
+                    ) : eta?.etaMinutes != null ? (
+                      <Badge tone="tint">{eta.etaMinutes} min</Badge>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </>
+          ) : null}
+        </details>
+      ) : null}
+
+      {tripDetailQuery.isLoading ? (
+        <LoadingState rows={2} label="Getting names" />
+      ) : tripDetailQuery.isError ? (
+        <ErrorState
+          title="Could not get student names"
+          message={getApiErrorMessage(tripDetailQuery.error)}
+          onRetry={() => tripDetailQuery.refetch()}
+        />
+      ) : activeTrip ? (
+        <section className="school-panel ride-list">
+          <div className="school-line">
+            <div>
+              <h2>Students ({totalStudents})</h2>
+              {canUpdateBoarding ? (
+                <small aria-live="polite">
+                  {onBusCount} on bus · {checkedInCount} at pickup · {remainingCount} waiting · {absentCount} absent ·{' '}
+                  {droppedOffCount} got off
+                </small>
+              ) : (
+                <small>You can scan students to verify them, or adjust the list before starting.</small>
+              )}
+            </div>
+            <div className="school-buttons">
+              <Button variant="secondary" onClick={() => setStudentScanOpen(true)}>
+                <ScanLine size={18} aria-hidden="true" /> Scan QR
+              </Button>
+              {scheduled ? (
+                <Button variant="secondary" onClick={() => setAddStudentsOpen(true)}>
+                  <Plus size={18} aria-hidden="true" /> Add student
+                </Button>
+              ) : null}
+            </div>
+          </div>
+
+          {totalStudents > 0 ? (
+            <div className="school-line driver-manifest-controls">
+              <Input
+                type="search"
+                aria-label="Find a student"
+                placeholder="Search name or student ID…"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+              {canUpdateBoarding ? (
+                <div className="driver-filter-chips" role="group" aria-label="Filter students">
+                  {MANIFEST_FILTERS.map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-pressed={statusFilter === key}
+                      className={`driver-chip ${statusFilter === key ? 'active' : ''}`}
+                      onClick={() => setStatusFilter(key)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          {!filtered.length ? (
+            <div className="school-line">
+              {search || statusFilter !== 'all' ? 'No match. Try another filter.' : 'No students on this trip yet.'}
+            </div>
+          ) : null}
+
           {filtered.map((entry, index) => {
             const st = entry.studentId;
             const id = st?._id || st;
             const drop = route?.direction === 'afternoon_dropoff';
             const point = drop ? st?.dropoffLocation || st?.pickupLocation : st?.pickupLocation || st?.dropoffLocation;
-            const stopId = entry.stopId || (drop ? st?.dropoffStopId || st?.pickupStopId : st?.pickupStopId || st?.dropoffStopId);
-            const stop = route?.stops?.find(item => String(item._id) === String(stopId));
+            const stopId =
+              entry.stopId ||
+              (drop ? st?.dropoffStopId || st?.pickupStopId : st?.pickupStopId || st?.dropoffStopId);
+            const stop = route?.stops?.find((item) => String(item._id) === String(stopId));
             const next = nextStatus[entry.status];
-            return <div className="school-line ride-student" key={id || index}>
-              <div><strong>{st?.fullName || 'Name unavailable'}{st?.grade && ' · ' + st.grade}</strong>
-                <small>{point?.address || stop?.name || stop?.address || 'Stop not set'}</small>
-                {canUpdateBoarding && <b>{boardingLabels[entry.status]}</b>}
+            return (
+              <div className="school-line ride-student" key={id || index}>
+                <div>
+                  <strong>
+                    {st?.fullName || 'Name unavailable'}
+                    {st?.grade ? ` · ${st.grade}` : ''}
+                  </strong>
+                  <small>
+                    {st?.studentCode ? `${st.studentCode} · ` : ''}
+                    {point?.address || stop?.name || stop?.address || 'Stop not set'}
+                  </small>
+                  {canUpdateBoarding ? <b>{boardingLabels[entry.status]}</b> : null}
+                </div>
+                {id ? (
+                  <div className="school-buttons" role="group" aria-label={`Update ${st?.fullName || 'student'}`}>
+                    {canUpdateBoarding && next ? (
+                      <Button
+                        disabled={checkinMutation.isPending}
+                        aria-label={`${boardingLabels[next]} for ${st?.fullName}`}
+                        onClick={() => mark(id, next)}
+                      >
+                        {boardingLabels[next]}
+                      </Button>
+                    ) : null}
+                    <Button
+                      variant="secondary"
+                      disabled={checkinMutation.isPending || rosterMutation.isPending}
+                      onClick={() => {
+                        setActionError('');
+                        setChange({ id, name: st?.fullName, status: entry.status });
+                      }}
+                    >
+                      {scheduled ? (
+                        <>
+                          <Trash2 size={16} aria-hidden="true" /> Remove
+                        </>
+                      ) : (
+                        'Change'
+                      )}
+                    </Button>
+                  </div>
+                ) : null}
               </div>
-              {id && <div className="school-buttons" role="group" aria-label={'Update ' + (st?.fullName || 'student')}>
-                {canUpdateBoarding && next && <Button disabled={checkinMutation.isPending}
-                  aria-label={boardingLabels[next] + ' for ' + st?.fullName} onClick={() => mark(id, next)}>{boardingLabels[next]}</Button>}
-                <Button variant="secondary" disabled={checkinMutation.isPending || rosterMutation.isPending}
-                  onClick={() => { setActionError(''); setChange({ id, name: st?.fullName, status: entry.status }); }}>
-                  {scheduled ? <><Trash2 size={16} />Remove</> : 'Change'}
-                </Button>
-              </div>}
-            </div>;
+            );
           })}
-        </section>}
+        </section>
+      ) : null}
+
       <Modal isOpen={!!change} title={change?.name || 'Student'} onClose={closeDialog}>
         {error}
-        {scheduled ? <>
-          <p>Remove this student from this trip only?</p>
-          <div className="school-buttons">
-            <Button variant="secondary" onClick={closeDialog}>Cancel</Button>
-            <Button variant="danger" loading={rosterMutation.isPending} onClick={() => rosterMutation.mutate({ studentId: change.id, remove: true }, { onSuccess: closeDialog })}>Remove from trip</Button>
+        {scheduled ? (
+          <>
+            <p>Remove this student from this trip only?</p>
+            <div className="school-buttons">
+              <Button variant="secondary" onClick={closeDialog}>
+                Cancel
+              </Button>
+              <Button
+                variant="danger"
+                loading={rosterMutation.isPending}
+                onClick={() =>
+                  rosterMutation.mutate({ studentId: change.id, remove: true }, { onSuccess: closeDialog })
+                }
+              >
+                Remove from trip
+              </Button>
+            </div>
+          </>
+        ) : (
+          <div className="ride-options">
+            {Object.entries(boardingLabels).map(([status, label]) => (
+              <Button
+                key={status}
+                variant={change?.status === status ? 'primary' : 'secondary'}
+                disabled={change?.status === status || checkinMutation.isPending}
+                onClick={() => mark(change.id, status)}
+              >
+                {label}
+              </Button>
+            ))}
           </div>
-        </> : <div className="ride-options">
-          {Object.entries(boardingLabels).map(([status, label]) => <Button key={status} variant={change?.status === status ? 'primary' : 'secondary'}
-            disabled={change?.status === status || checkinMutation.isPending} onClick={() => mark(change.id, status)}>{label}</Button>)}
-        </div>}
+        )}
       </Modal>
+
       <Modal isOpen={finishOpen} title="Have you reached the last stop?" onClose={closeDialog}>
         {error}
-        <p>{onBusCount ? onBusCount + ' still marked on the bus. Check the student list before you finish.' : 'Check that everyone has got off. Then confirm on your phone.'}</p>
+        <p>
+          {onBusCount
+            ? `${onBusCount} still marked on the bus. Check the student list before you finish.`
+            : 'Check that everyone has got off. Then confirm on your phone.'}
+        </p>
         <div className="school-buttons">
-          <Button variant="secondary" onClick={closeDialog}>Go back</Button>
-          <Button disabled={!canUpdateBoarding || tripDetailQuery.isError || tripDetailQuery.isLoading || checkinMutation.isPending} loading={tripAction.isPending} onClick={() => tripAction.mutate({ action: 'complete', tripId: activeTrip._id })}>Check out &amp; finish trip</Button>
+          <Button variant="secondary" onClick={closeDialog}>
+            Go back
+          </Button>
+          <Button
+            disabled={!canUpdateBoarding || tripDetailQuery.isError || tripDetailQuery.isLoading || checkinMutation.isPending}
+            loading={tripAction.isPending}
+            onClick={() => tripAction.mutate({ action: 'complete', tripId: activeTrip._id })}
+          >
+            Check out &amp; finish trip
+          </Button>
         </div>
       </Modal>
+
       <Modal
         isOpen={addStudentsOpen}
         title="Add a student to this trip"
         subtitle="You can add students already assigned to this route. This will not create a school record."
-        onClose={() => { setActionError(''); setAddStudentsOpen(false); }}
+        onClose={() => {
+          setActionError('');
+          setAddStudentsOpen(false);
+        }}
       >
         {error}
         {eligibleStudentsQuery.isLoading ? <LoadingState rows={3} label="Loading eligible students" /> : null}
-        {eligibleStudentsQuery.isError ? <ErrorState title="Could not load students" message={getApiErrorMessage(eligibleStudentsQuery.error)} onRetry={() => eligibleStudentsQuery.refetch()} /> : null}
-        {!eligibleStudentsQuery.isLoading && !eligibleStudentsQuery.isError && eligibleStudentsQuery.data?.length === 0 ? (
-          <EmptyState title="No more students to add" description="All active students assigned to this route are already on the trip list." />
+        {eligibleStudentsQuery.isError ? (
+          <ErrorState
+            title="Could not load students"
+            message={getApiErrorMessage(eligibleStudentsQuery.error)}
+            onRetry={() => eligibleStudentsQuery.refetch()}
+          />
+        ) : null}
+        {!eligibleStudentsQuery.isLoading &&
+        !eligibleStudentsQuery.isError &&
+        eligibleStudentsQuery.data?.length === 0 ? (
+          <EmptyState
+            title="No more students to add"
+            description="All active students assigned to this route are already on the trip list."
+          />
         ) : null}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {(eligibleStudentsQuery.data || []).map((student) => (
-            <div key={student._id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: 10, border: 'var(--border-hairline)', borderRadius: 'var(--radius-control)' }}>
+            <div
+              key={student._id}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+                padding: 10,
+                border: 'var(--border-hairline)',
+                borderRadius: 'var(--radius-control)'
+              }}
+            >
               <div>
                 <strong>{student.fullName}</strong>
-                <div style={{ color: 'var(--text-secondary)', fontSize: 'var(--text-caption)' }}>{student.grade} · {student.pickupPoint?.address || student.pickupPoint?.name || 'No pickup point on file'}</div>
+                <div style={{ color: 'var(--text-secondary)', fontSize: 'var(--text-caption)' }}>
+                  {student.grade} · {student.pickupPoint?.address || student.pickupPoint?.name || 'No pickup point on file'}
+                </div>
               </div>
-              <Button size="sm" loading={rosterMutation.isPending} onClick={() => rosterMutation.mutate({ studentId: student._id })}>Add</Button>
+              <Button
+                size="sm"
+                loading={rosterMutation.isPending}
+                onClick={() => rosterMutation.mutate({ studentId: student._id })}
+              >
+                Add
+              </Button>
             </div>
           ))}
         </div>
       </Modal>
+
       <BusScanModal
         isOpen={busScanOpen}
         busNumber={bus?.busNumber}
@@ -418,16 +912,29 @@ export function DriverNavigationScreen() {
         onConfirm={confirmAssignedBus}
       />
 
+      <StudentScanModal
+        isOpen={studentScanOpen}
+        studentCheckins={studentCheckins}
+        canUpdateBoarding={canUpdateBoarding}
+        isUpdating={checkinMutation.isPending}
+        onMarkStatus={mark}
+        onClose={() => setStudentScanOpen(false)}
+      />
+
       <Modal
         isOpen={delayModalOpen}
         title="Bus is late"
         subtitle="Parents on this route and school admins will be notified immediately."
-        onClose={() => { setActionError(''); setDelayErrors({}); setDelayModalOpen(false); }}
+        onClose={() => {
+          setActionError('');
+          setDelayErrors({});
+          setDelayModalOpen(false);
+        }}
       >
         {error}
         <form
           noValidate
-          onSubmit={e => {
+          onSubmit={(e) => {
             e.preventDefault();
             const nextErrors = {};
             const mins = Number(delayMinutes);
@@ -457,7 +964,9 @@ export function DriverNavigationScreen() {
             }}
           />
           <Textarea
-            label="Why is the bus late?" minLength={3} maxLength={240}
+            label="Why is the bus late?"
+            minLength={3}
+            maxLength={240}
             placeholder="Heavy traffic near the market"
             rows={3}
             required
@@ -525,7 +1034,7 @@ export function DriverIssuesScreen() {
       setLocationLabel('');
       setDescription('');
       setAttachment(null);
-      setPhotoKey(previous => previous + 1);
+      setPhotoKey((previous) => previous + 1);
       setBanner('Message sent to school.');
       queryClient.invalidateQueries({ queryKey: ['driver', 'issues'] });
     },
@@ -549,7 +1058,7 @@ export function DriverIssuesScreen() {
         <h2 style={{ margin: '0 0 12px' }}>Tell the school</h2>
         <form
           noValidate
-          onSubmit={event => {
+          onSubmit={(event) => {
             event.preventDefault();
             if (description.trim().length < 5) {
               setDescriptionError('Tell us what happened (at least 5 characters).');
@@ -586,7 +1095,9 @@ export function DriverIssuesScreen() {
             onChange={(e) => setLocationLabel(e.target.value)}
           />
           <Textarea
-            label="Tell us what happened" minLength={5} maxLength={1000}
+            label="Tell us what happened"
+            minLength={5}
+            maxLength={1000}
             placeholder="Include stop name, road conditions, or bus details"
             rows={3}
             error={descriptionError}
@@ -603,7 +1114,8 @@ export function DriverIssuesScreen() {
             </label>
             <input
               id="driver-issue-photo"
-              key={photoKey} type="file"
+              key={photoKey}
+              type="file"
               accept="image/jpeg,image/png,image/webp"
               className="field-control"
               onChange={(e) => setAttachment(e.target.files?.[0] || null)}
@@ -723,7 +1235,7 @@ export function DriverProfileScreen() {
         </div>
         <form
           noValidate
-          onSubmit={event => {
+          onSubmit={(event) => {
             event.preventDefault();
             if (name.trim().length < 2) {
               setNameError('Enter your full name (at least 2 characters).');
