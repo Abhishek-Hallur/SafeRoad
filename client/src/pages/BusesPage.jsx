@@ -362,6 +362,7 @@ export function BusesPage() {
           />
         ) : null}
         <form
+          noValidate
           onSubmit={handleSubmit((vals) => saveMutation.mutate(vals))}
           style={{ display: 'flex', flexDirection: 'column', gap: 16, marginTop: formError ? 16 : 0 }}
         >

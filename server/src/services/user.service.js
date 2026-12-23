@@ -11,7 +11,6 @@ import { buildPaginationMeta, parsePagination } from '../utils/pagination.js';
 import { sanitizeUser } from './auth.service.js';
 import { normalizeIndianMobile } from '../utils/indianPhone.js';
 import { logger } from '../config/logger.js';
-import { env } from '../config/env.js';
 
 export async function listUsers(query) {
   const { page, limit, skip } = parsePagination(query);
@@ -27,30 +26,20 @@ export async function listUsers(query) {
 
   // Assignment forms need names and email addresses, not driver trip histories.
   if (query.view === 'picker') {
-    const options = User.find(filter).select('_id name email').sort({ createdAt: -1 });
-    if (env.DATABASE_PROVIDER === 'firestore') {
-      // Filtered Firestore results are already sorted in memory by the adapter.
-      const matches = await options.lean();
-      return {
-        items: matches.slice(skip, skip + limit),
-        meta: buildPaginationMeta({ page, limit, total: matches.length })
-      };
-    }
-    const [items, total] = await Promise.all([
-      options.skip(skip).limit(limit).lean(),
-      User.countDocuments(filter)
-    ]);
-    return { items, meta: buildPaginationMeta({ page, limit, total }) };
+    // Filtered Firestore results are already sorted in memory by the adapter.
+    const matches = await User.find(filter).select('_id name email').sort({ createdAt: -1 }).lean();
+    return {
+      items: matches.slice(skip, skip + limit),
+      meta: buildPaginationMeta({ page, limit, total: matches.length })
+    };
   }
 
-  const usersPromise = env.DATABASE_PROVIDER === 'firestore'
-    // Firestore needs a composite index for role + createdAt. Filter by role on
-    // the server, then sort and page here so the admin picker still works even
-    // before that optional index has finished building.
-    ? User.find(filter).lean().then((items) => items
-      .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))
-      .slice(skip, skip + limit))
-    : User.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).lean();
+  // Firestore needs a composite index for role + createdAt. Filter by role on
+  // the server, then sort and page here so the admin picker still works even
+  // before that optional index has finished building.
+  const usersPromise = User.find(filter).lean().then((items) => items
+    .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))
+    .slice(skip, skip + limit));
   const [users, total] = await Promise.all([usersPromise, User.countDocuments(filter)]);
 
   // Batch driver bus/trip summaries in 2 queries (no N+1)

@@ -4,7 +4,6 @@ import { Bus } from '../models/Bus.js';
 import { ApiError } from '../utils/ApiError.js';
 import { buildPaginationMeta, parsePagination } from '../utils/pagination.js';
 import { listActiveStudentsForAccount } from './student-access.service.js';
-import { env } from '../config/env.js';
 
 function normalizeStops(stops) {
   if (!Array.isArray(stops)) return stops;
@@ -39,7 +38,7 @@ export async function listRoutes(user, query) {
   }
 
   const [items, total] = await Promise.all([
-    env.DATABASE_PROVIDER === 'firestore' && ['parent', 'student'].includes(user.role)
+    ['parent', 'student'].includes(user.role)
       ? Promise.all((filter._id?.$in || []).map((routeId) => Route.findById(routeId).lean()))
         .then((routes) => routes.filter(Boolean)
           .filter((route) => !query.direction || route.direction === query.direction)
@@ -49,7 +48,7 @@ export async function listRoutes(user, query) {
           .sort((a, b) => String(a.code || '').localeCompare(String(b.code || '')))
           .slice(skip, skip + limit))
       : Route.find(filter).sort({ code: 1 }).skip(skip).limit(limit).lean(),
-    env.DATABASE_PROVIDER === 'firestore' && ['parent', 'student'].includes(user.role)
+    ['parent', 'student'].includes(user.role)
       ? Promise.resolve(filter._id?.$in?.length || 0)
       : Route.countDocuments(filter)
   ]);

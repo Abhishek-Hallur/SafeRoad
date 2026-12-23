@@ -50,6 +50,7 @@ export function TripsPage() {
   const [status, setStatus] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState({ busId: '', routeId: '' });
+  const [formErrors, setFormErrors] = useState({});
   const [banner, setBanner] = useState('');
   const [formError, setFormError] = useState('');
 
@@ -341,8 +342,14 @@ export function TripsPage() {
           />
         ) : null}
         <form
+          noValidate
           onSubmit={(e) => {
             e.preventDefault();
+            const nextErrors = {};
+            if (!form.busId) nextErrors.busId = 'Select a bus.';
+            if (!form.routeId) nextErrors.routeId = 'Select a route.';
+            setFormErrors(nextErrors);
+            if (Object.keys(nextErrors).length > 0) return;
             createMutation.mutate(form);
           }}
           style={{ display: 'flex', flexDirection: 'column', gap: 16, marginTop: formError ? 12 : 0 }}
@@ -350,10 +357,12 @@ export function TripsPage() {
           <Select
             label="Bus"
             required
+            error={formErrors.busId}
             value={form.busId}
             onChange={e => {
               const bus = busesQuery.data?.find(item => item._id === e.target.value);
               setForm({ busId: e.target.value, routeId: bus?.assignedRouteId?._id || '' });
+              setFormErrors((prev) => ({ ...prev, busId: '', routeId: bus?.assignedRouteId?._id ? '' : prev.routeId }));
             }}
           >
             <option value="">Select bus...</option>
@@ -366,8 +375,12 @@ export function TripsPage() {
           <Select
             label="Route"
             required
+            error={formErrors.routeId}
             value={form.routeId}
-            onChange={(e) => setForm({ ...form, routeId: e.target.value })}
+            onChange={(e) => {
+              setForm({ ...form, routeId: e.target.value });
+              if (formErrors.routeId) setFormErrors((prev) => ({ ...prev, routeId: '' }));
+            }}
           >
             <option value="">Select route...</option>
             {(routesQuery.data || []).map((r) => (
@@ -403,6 +416,7 @@ export function TripDetailPage() {
   const [confirmCompleteOpen, setConfirmCompleteOpen] = useState(false);
   const [delayModalOpen, setDelayModalOpen] = useState(false);
   const [delayForm, setDelayForm] = useState({ delayMinutes: 10, delayReason: '' });
+  const [delayErrors, setDelayErrors] = useState({});
 
   const tripQuery = useQuery({
     queryKey: ['trip', id],
@@ -755,10 +769,21 @@ export function TripDetailPage() {
         </div>
       </Modal>
 
-      <Modal isOpen={delayModalOpen} title="Report Trip Delay" onClose={() => setDelayModalOpen(false)}>
+      <Modal isOpen={delayModalOpen} title="Report Trip Delay" onClose={() => { setDelayErrors({}); setDelayModalOpen(false); }}>
         <form
+          noValidate
           onSubmit={(e) => {
             e.preventDefault();
+            const nextErrors = {};
+            const mins = Number(delayForm.delayMinutes);
+            if (!Number.isFinite(mins) || mins < 1 || mins > 240) {
+              nextErrors.delayMinutes = 'Enter a delay between 1 and 240 minutes.';
+            }
+            if (delayForm.delayReason.trim().length < 3) {
+              nextErrors.delayReason = 'Enter a reason for the delay (at least 3 characters).';
+            }
+            setDelayErrors(nextErrors);
+            if (Object.keys(nextErrors).length > 0) return;
             delayMutation.mutate(delayForm);
           }}
           style={{ display: 'flex', flexDirection: 'column', gap: 16 }}
@@ -769,15 +794,23 @@ export function TripDetailPage() {
             min={1}
             max={240}
             required
+            error={delayErrors.delayMinutes}
             value={delayForm.delayMinutes}
-            onChange={(e) => setDelayForm({ ...delayForm, delayMinutes: Number(e.target.value) })}
+            onChange={(e) => {
+              setDelayForm({ ...delayForm, delayMinutes: Number(e.target.value) });
+              if (delayErrors.delayMinutes) setDelayErrors((prev) => ({ ...prev, delayMinutes: '' }));
+            }}
           />
           <Input
             label="Reason for Delay"
             required
             placeholder="e.g., Heavy traffic near bridge approach"
+            error={delayErrors.delayReason}
             value={delayForm.delayReason}
-            onChange={(e) => setDelayForm({ ...delayForm, delayReason: e.target.value })}
+            onChange={(e) => {
+              setDelayForm({ ...delayForm, delayReason: e.target.value });
+              if (delayErrors.delayReason) setDelayErrors((prev) => ({ ...prev, delayReason: '' }));
+            }}
           />
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12 }}>
             <Button variant="ghost" onClick={() => setDelayModalOpen(false)}>

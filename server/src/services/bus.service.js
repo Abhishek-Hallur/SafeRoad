@@ -4,7 +4,6 @@ import { User } from '../models/User.js';
 import { ApiError } from '../utils/ApiError.js';
 import { buildPaginationMeta, parsePagination } from '../utils/pagination.js';
 import { listActiveStudentsForAccount } from './student-access.service.js';
-import { env } from '../config/env.js';
 import { deleteStoredImage, saveUploadedImage } from './file-storage.service.js';
 
 async function validateBusAssignments({ driverId, assignedRouteId }) {
@@ -57,7 +56,7 @@ export async function listBuses(user, query) {
   };
   const sort = sortMap[query.sort] || { busNumber: 1 };
 
-  const firestoreParentList = env.DATABASE_PROVIDER === 'firestore' && parentRouteIds !== null;
+  const firestoreParentList = parentRouteIds !== null;
   const [items, total] = await Promise.all([
     firestoreParentList
       ? (parentRouteIds.length ? Bus.find({ assignedRouteId: { $in: parentRouteIds } }) : Promise.resolve([]))

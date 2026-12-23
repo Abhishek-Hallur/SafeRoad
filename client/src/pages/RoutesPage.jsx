@@ -117,7 +117,18 @@ export function RoutesPage() {
 
   function saveRoute(event) {
     event.preventDefault();
-    setFieldErrors({});
+    const nextErrors = {};
+    if (form.name.trim().length < 2) nextErrors.name = 'Enter a route name (at least 2 characters).';
+    const duration = Number(form.estimatedDurationMinutes);
+    if (!Number.isFinite(duration) || duration < 5 || duration > 300) {
+      nextErrors.estimatedDurationMinutes = 'Enter a trip time between 5 and 300 minutes.';
+    }
+    setFieldErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) {
+      setFormError('Please fix the highlighted route details.');
+      requestAnimationFrame(() => errorSummaryRef.current?.focus());
+      return;
+    }
     const missing = form.stops.findIndex(stop => stop.name.trim().length < 2 || stop.lat == null || stop.lng == null);
     if (missing >= 0) {
       setActiveStop(missing);
@@ -347,20 +358,20 @@ export function RoutesPage() {
         title="Add route"
         onClose={() => setModalOpen(false)}
       >
-        <form className="school-fields" onSubmit={saveRoute}>
+        <form noValidate className="school-fields" onSubmit={saveRoute}>
           <div className="grid-2">
             <Input label="Route name" required minLength={2} maxLength={100} error={fieldErrors.name} value={form.name}
-              onChange={e => setForm({ ...form, name: e.target.value })} />
+              onChange={e => { setForm({ ...form, name: e.target.value }); if (fieldErrors.name) setFieldErrors((prev) => ({ ...prev, name: '' })); }} />
             <Select label="Direction" value={form.direction} onChange={e => setForm({ ...form, direction: e.target.value })}>
               <option value="morning_pickup">Morning pickup</option>
               <option value="afternoon_dropoff">Afternoon drop-off</option>
             </Select>
           </div>
-          <details>
+          <details open={Boolean(fieldErrors.estimatedDurationMinutes || fieldErrors.code)}>
             <summary>Trip time and route code</summary>
             <div className="grid-2">
-              <Input label="Trip time (minutes)" type="number" min={5} max={300} required value={form.estimatedDurationMinutes}
-                onChange={e => setForm({ ...form, estimatedDurationMinutes: Number(e.target.value) })} />
+              <Input label="Trip time (minutes)" type="number" min={5} max={300} required error={fieldErrors.estimatedDurationMinutes} value={form.estimatedDurationMinutes}
+                onChange={e => { setForm({ ...form, estimatedDurationMinutes: Number(e.target.value) }); if (fieldErrors.estimatedDurationMinutes) setFieldErrors((prev) => ({ ...prev, estimatedDurationMinutes: '' })); }} />
               <Input label="Route code" placeholder="Created automatically" error={fieldErrors.code} value={form.code}
                 onChange={e => setForm({ ...form, code: e.target.value.toUpperCase() })} />
             </div>
@@ -579,12 +590,18 @@ export function RouteDetailPage() {
                 Add a stop
               </h3>
               <form
+                noValidate
                 onSubmit={(e) => {
                   e.preventDefault();
+                  if (newStop.name.trim().length < 2) {
+                    setStopError('Enter a stop name (at least 2 characters).');
+                    return;
+                  }
                   if (newStop.lat == null) {
                     setStopError('Mark this stop on the map.');
                     return;
                   }
+                  setStopError('');
                   const next = [
                     ...sortedStops,
                     { ...newStop, order: sortedStops.length + 1 }

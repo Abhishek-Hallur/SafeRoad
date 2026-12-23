@@ -11,13 +11,15 @@ import { Input } from './FormFields.jsx';
 import { ErrorState, SuccessBanner } from './StateBlocks.jsx';
 
 export function ChangePasswordCard() {
-  const { logout } = useAuth();
+  const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
+  const [fieldErrors, setFieldErrors] = useState({});
   const [banner, setBanner] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const timerRef = useRef(null);
+  const loginRoute = user?.role === 'driver' ? '/login/driver' : '/login/parent';
 
   useEffect(() => {
     return () => {
@@ -45,7 +47,7 @@ export function ChangePasswordCard() {
       setBanner(res.data?.data?.message || 'Password updated. Please sign in again.');
       timerRef.current = setTimeout(async () => {
         await logout();
-        navigate('/login', { replace: true });
+        navigate(loginRoute, { replace: true });
       }, 1600);
     },
     onError: (err) => setErrorMsg(getFirebaseAuthMessage(err))
@@ -78,21 +80,45 @@ export function ChangePasswordCard() {
         </div>
       ) : null}
 
-      <form onSubmit={event => { event.preventDefault(); mutation.mutate(); }} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <form
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          const nextErrors = {};
+          if (!currentPassword) nextErrors.currentPassword = 'Enter your current password.';
+          if (!newPassword) {
+            nextErrors.newPassword = 'Enter a new password.';
+          } else if (newPassword.length < 8 || !/[A-Z]/.test(newPassword) || !/[a-z]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
+            nextErrors.newPassword = 'Use 8+ characters with uppercase, lowercase, and a number.';
+          }
+          setFieldErrors(nextErrors);
+          if (Object.keys(nextErrors).length > 0) return;
+          mutation.mutate();
+        }}
+        style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
+      >
         <Input
           label="Current password"
           type="password"
           required
+          error={fieldErrors.currentPassword}
           value={currentPassword}
-          onChange={(e) => setCurrentPassword(e.target.value)}
+          onChange={(e) => {
+            setCurrentPassword(e.target.value);
+            if (fieldErrors.currentPassword) setFieldErrors((prev) => ({ ...prev, currentPassword: '' }));
+          }}
         />
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           <Input
             label="New password"
             type="password"
             required
+            error={fieldErrors.newPassword}
             value={newPassword}
-            onChange={(e) => setNewPassword(e.target.value)}
+            onChange={(e) => {
+              setNewPassword(e.target.value);
+              if (fieldErrors.newPassword) setFieldErrors((prev) => ({ ...prev, newPassword: '' }));
+            }}
           />
           <span style={{ fontSize: 'var(--text-caption)', color: 'var(--text-muted)' }}>
             Use 8+ characters with uppercase, lowercase, and a number.

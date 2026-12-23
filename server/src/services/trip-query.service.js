@@ -1,4 +1,3 @@
-import { env } from '../config/env.js';
 import { Trip } from '../models/Trip.js';
 
 function equalValue(left, right) {
@@ -32,29 +31,12 @@ function sortTrips(trips, sort) {
   });
 }
 
-function applyPopulate(query, populate = []) {
-  for (const entry of populate) query = query.populate(entry.path, entry.select);
-  return query;
-}
-
 /**
  * Reads trips without requiring Firestore composite indexes. Firestore applies
  * at most one indexed field filter; the remaining filters and ordering are
- * applied to the narrowed result set in application code. MongoDB keeps its
- * normal indexed query and pagination path.
+ * applied to the narrowed result set in application code.
  */
 export async function queryTrips(filter = {}, { sort = {}, skip = 0, limit = 0, populate = [] } = {}) {
-  if (env.DATABASE_PROVIDER !== 'firestore' || env.isTest) {
-    let query = applyPopulate(Trip.find(filter), populate).sort(sort);
-    if (skip) query = query.skip(skip);
-    if (limit) query = query.limit(limit);
-    const [items, total] = await Promise.all([
-      query.lean(),
-      Trip.countDocuments(filter)
-    ]);
-    return { items, total };
-  }
-
   const candidateField = ['driverId', 'routeId', 'busId', 'status']
     .find((field) => filter[field] !== undefined);
   const safeFilter = candidateField ? { [candidateField]: filter[candidateField] } : {};

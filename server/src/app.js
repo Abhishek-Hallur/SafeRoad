@@ -68,7 +68,7 @@ let databaseConnection;
 app.use('/api', async (_req, _res, next) => {
   if (env.isTest) return next();
   try {
-    databaseConnection ||= connectDb(env.MONGO_URI);
+    databaseConnection ||= connectDb();
     await databaseConnection;
     return next();
   } catch (error) {

@@ -48,7 +48,7 @@ export function ParentDashboardPage({ showMap = false }) {
   const active = children.find(item => String(item.student._id) === params.get('child')) || children[0];
   if (!active) return <EmptyState title="No child linked yet" description="Call the school office. Ask them to link your email to your child." />;
 
-  const { student, activeTrip: trip, bus, route, todayCheckin, stopEtas = [] } = active;
+  const { student, activeTrip: trip, bus, route, routeBusCount = 0, todayCheckin, stopEtas = [] } = active;
   const drop = route?.direction === 'afternoon_dropoff';
   const stopId = drop ? student.dropoffStopId || student.pickupStopId : student.pickupStopId || student.dropoffStopId;
   const stop = route?.stops?.find(item => String(item._id) === String(stopId));
@@ -58,18 +58,35 @@ export function ParentDashboardPage({ showMap = false }) {
   const live = underway && location?.lat != null && location.lng != null &&
     Date.now() - new Date(location.updatedAt).getTime() <= 120000;
   const status = todayCheckin?.status;
-  const label = !bus && !trip ? 'No bus assigned yet' : trip?.status === 'completed' ?
-    (status === 'dropped_off' ? 'Got off the bus' : 'Trip finished') :
-    !underway ? (trip ? 'Trip planned' : 'No trip right now') :
-    ({ checked_in: 'At the pickup stop', picked_up: 'On the bus', absent: 'Marked absent',
-       dropped_off: 'Got off the bus', pending: 'Waiting for the bus' }[status] || 'No boarding update yet');
-  const arrival = !bus && !trip ? 'Please ask the school office.' :
-    !underway ? (trip?.status === 'scheduled' && trip.scheduledStartAt ?
-      'Planned start · ' + new Date(trip.scheduledStartAt).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' }) :
-      'You can check the route below.') :
-    !live ? 'Waiting for the bus location.' :
-    eta?.status === 'passed' ? 'The bus has passed your stop.' :
-    eta?.etaMinutes != null ? 'About ' + eta.etaMinutes + ' min to ' + eta.name : 'Bus location available';
+  const label = !bus && !trip
+    ? routeBusCount > 1
+      ? 'No trip right now'
+      : route
+        ? 'Waiting for bus assignment'
+        : 'No bus assigned yet'
+    : trip?.status === 'completed'
+      ? (status === 'dropped_off' ? 'Got off the bus' : 'Trip finished')
+      : !underway
+        ? (trip ? 'Trip planned' : 'No trip right now')
+        : ({ checked_in: 'At the pickup stop', picked_up: 'On the bus', absent: 'Marked absent',
+             dropped_off: 'Got off the bus', pending: 'Waiting for the bus' }[status] || 'No boarding update yet');
+  const arrival = !bus && !trip
+    ? routeBusCount > 1
+      ? 'Your bus will be shown when the trip starts.'
+      : route
+        ? 'Your route is set. Please ask the school office when a bus is assigned.'
+        : 'Please ask the school office.'
+    : !underway
+      ? (trip?.status === 'scheduled' && trip.scheduledStartAt
+          ? 'Planned start · ' + new Date(trip.scheduledStartAt).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' })
+          : 'You can check the route below.')
+      : !live
+        ? 'Waiting for the bus location.'
+        : eta?.status === 'passed'
+          ? 'The bus has passed your stop.'
+          : eta?.etaMinutes != null
+            ? 'About ' + eta.etaMinutes + ' min to ' + eta.name
+            : 'Bus location available';
   const driver = bus?.driverId;
   return <div className="school-home ride-home">
     {children.length > 1 && <div className="school-buttons" role="group" aria-label="Choose your child">
@@ -94,7 +111,7 @@ export function ParentDashboardPage({ showMap = false }) {
     </div>}
     {showMap && <TripMap route={route} bus={bus} trip={trip} live={live} stops={stopEtas} stopId={stopId} />}
     <section className="school-panel ride-info" aria-label="Bus details">
-      <div className="school-line"><BusFront /><div><strong>{bus ? 'Bus ' + bus.busNumber : 'Bus'}</strong><small>{route?.name || 'Route not assigned'}</small></div></div>
+      <div className="school-line"><BusFront /><div><strong>{bus ? 'Bus ' + bus.busNumber : routeBusCount > 1 ? 'Bus confirmed at trip start' : 'No bus assigned yet'}</strong><small>{route?.name || 'Route not assigned'}</small></div></div>
       <div className="school-line"><MapPin /><div><strong>{drop ? 'Drop-off stop' : 'Pickup stop'}</strong><small>{stop?.name || 'Please check with the school'}</small></div></div>
       {driver?.name && <div className="school-line"><User /><div><strong>Driver</strong><small>{driver.name}</small></div>
         {driver.phone && <a href={'tel:' + driver.phone} className="btn btn-secondary"><Phone size={17} />Call driver</a>}

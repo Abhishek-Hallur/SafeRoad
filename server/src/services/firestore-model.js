@@ -407,7 +407,10 @@ export function createFirestoreModel(mongooseModel, collectionName, relations = 
 
     find(filter = {}) { return new FirestoreQuery(model, filter); },
     findOne(filter = {}) { return new FirestoreQuery(model, filter, true); },
-    findById(id) { return new FirestoreQuery(model, { _id: String(id) }, true); },
+    findById(id) {
+      const normalized = id && typeof id === 'object' && id._id != null ? id._id : id;
+      return new FirestoreQuery(model, { _id: String(normalized) }, true);
+    },
 
     async exists(filter = {}) {
       const doc = await new FirestoreQuery(model, filter, true).select('_id').lean();
@@ -481,7 +484,8 @@ export function createFirestoreModel(mongooseModel, collectionName, relations = 
     },
 
     findByIdAndUpdate(id, update, options = {}) {
-      return model.findOneAndUpdate({ _id: String(id) }, update, options);
+      const normalized = id && typeof id === 'object' && id._id != null ? id._id : id;
+      return model.findOneAndUpdate({ _id: String(normalized) }, update, options);
     },
 
     findOneAndUpdate(filter, update, options = {}) {
@@ -514,11 +518,12 @@ export function createFirestoreModel(mongooseModel, collectionName, relations = 
     },
 
     findByIdAndDelete(id) {
+      const normalized = String(id && typeof id === 'object' && id._id != null ? id._id : id);
       return new FirestoreMutationQuery(model, async () => {
-        const doc = await model.findById(id).lean();
+        const doc = await model.findById(normalized).lean();
         if (!doc) return null;
         const batch = firestore().batch();
-        batch.delete(model.collection().doc(String(id)));
+        batch.delete(model.collection().doc(normalized));
         for (const { ref } of reservationsFor(doc)) batch.delete(ref);
         await batch.commit();
         return doc;

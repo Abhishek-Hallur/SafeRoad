@@ -1,4 +1,3 @@
-import { env } from '../config/env.js';
 import { Student } from '../models/Student.js';
 
 function prepare(query, { select, populate = [] } = {}) {
@@ -8,31 +7,20 @@ function prepare(query, { select, populate = [] } = {}) {
 }
 
 export async function listActiveStudentsForAccount(accountId, options = {}) {
-  if (env.DATABASE_PROVIDER === 'firestore') {
-    // Keep each Firestore query to a single equality/array-contains filter.
-    // Combining the two account links with isActive needs a composite index.
-    const [byPrimaryLink, byAdditionalLink] = await Promise.all([
-      prepare(Student.find({ parentId: accountId }), options),
-      prepare(Student.find({ linkedAccountIds: accountId }), options)
-    ]);
-    const unique = new Map();
-    for (const student of [...byPrimaryLink, ...byAdditionalLink]) {
-      if (student.isActive !== false) unique.set(String(student._id), student);
-    }
-    return [...unique.values()];
+  // Keep each Firestore query to a single equality/array-contains filter.
+  // Combining the two account links with isActive needs a composite index.
+  const [byPrimaryLink, byAdditionalLink] = await Promise.all([
+    prepare(Student.find({ parentId: accountId }), options),
+    prepare(Student.find({ linkedAccountIds: accountId }), options)
+  ]);
+  const unique = new Map();
+  for (const student of [...byPrimaryLink, ...byAdditionalLink]) {
+    if (student.isActive !== false) unique.set(String(student._id), student);
   }
-
-  return prepare(Student.find({
-    $or: [{ parentId: accountId }, { linkedAccountIds: accountId }],
-    isActive: true
-  }), options);
+  return [...unique.values()];
 }
 
 export async function listActiveStudentsForRoute(routeId, options = {}) {
-  if (env.DATABASE_PROVIDER === 'firestore') {
-    return (await prepare(Student.find({ routeId }), options))
-      .filter((student) => student.isActive !== false);
-  }
-
-  return prepare(Student.find({ routeId, isActive: true }), options);
+  return (await prepare(Student.find({ routeId }), options))
+    .filter((student) => student.isActive !== false);
 }

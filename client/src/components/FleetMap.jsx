@@ -1,10 +1,11 @@
 import L from 'leaflet';
-import { LocateFixed, Minus, Plus } from 'lucide-react';
-import { useCallback, useEffect, useRef } from 'react';
+import { AlertTriangle, LocateFixed, Minus, Plus, RefreshCw } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTheme } from '../context/ThemeContext.jsx';
 
 const CORRIDOR_TONES = ['#0f766e', '#1e40af', '#b45309'];
 const MAP_TILE_URL = import.meta.env.VITE_MAP_TILE_URL || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const MAP_LOAD_TIMEOUT_MS = 10000;
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -112,6 +113,36 @@ export function FleetMap({
   const lastFitKeyRef = useRef('');
   const busesRef = useRef(buses);
   busesRef.current = buses;
+  const tileTimeoutRef = useRef(null);
+  const tileErrorCountRef = useRef(0);
+  const tileLoadedCountRef = useRef(0);
+  const [tileState, setTileState] = useState(() =>
+    typeof navigator !== 'undefined' && navigator.onLine === false ? 'error' : 'loading'
+  );
+
+  const clearTileTimeout = useCallback(() => {
+    if (tileTimeoutRef.current) {
+      window.clearTimeout(tileTimeoutRef.current);
+      tileTimeoutRef.current = null;
+    }
+  }, []);
+
+  const startTileTimeout = useCallback(() => {
+    clearTileTimeout();
+    tileTimeoutRef.current = window.setTimeout(() => {
+      setTileState((prev) => (prev === 'loading' ? 'timeout' : prev));
+    }, MAP_LOAD_TIMEOUT_MS);
+  }, [clearTileTimeout]);
+
+  const handleRetryTiles = useCallback(() => {
+    const layer = tileLayerRef.current;
+    if (!layer) return;
+    tileErrorCountRef.current = 0;
+    tileLoadedCountRef.current = 0;
+    setTileState(typeof navigator !== 'undefined' && navigator.onLine === false ? 'error' : 'loading');
+    startTileTimeout();
+    layer.redraw();
+  }, [startTileTimeout]);
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -123,11 +154,53 @@ export function FleetMap({
       attributionControl: true
     });
 
-    tileLayerRef.current = L.tileLayer(MAP_TILE_URL, {
+    const tileLayer = L.tileLayer(MAP_TILE_URL, {
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
       maxZoom: 19,
       className: isDark ? 'saferoad-map-tiles is-dark' : 'saferoad-map-tiles'
-    }).addTo(map);
+    });
+
+    tileLayer.on('loading', () => {
+      tileErrorCountRef.current = 0;
+      setTileState((prev) => (prev === 'ready' ? prev : 'loading'));
+      startTileTimeout();
+    });
+    tileLayer.on('tileload', () => {
+      tileLoadedCountRef.current += 1;
+      clearTileTimeout();
+      setTileState('ready');
+    });
+    tileLayer.on('load', () => {
+      clearTileTimeout();
+      if (tileLoadedCountRef.current > 0 || tileErrorCountRef.current === 0) {
+        setTileState('ready');
+      } else {
+        setTileState('error');
+      }
+    });
+    tileLayer.on('tileerror', () => {
+      tileErrorCountRef.current += 1;
+      if (tileLoadedCountRef.current === 0 && tileErrorCountRef.current >= 3) {
+        clearTileTimeout();
+        setTileState('error');
+      }
+    });
+
+    tileLayer.addTo(map);
+    tileLayerRef.current = tileLayer;
+    if (typeof navigator !== 'undefined' && navigator.onLine !== false) {
+      startTileTimeout();
+    }
+
+    const handleOffline = () => {
+      clearTileTimeout();
+      if (tileLoadedCountRef.current === 0) setTileState('error');
+    };
+    const handleOnline = () => {
+      if (tileLoadedCountRef.current === 0) handleRetryTiles();
+    };
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('online', handleOnline);
 
     layerGroupRef.current = L.layerGroup().addTo(map);
     busLayerGroupRef.current = L.layerGroup().addTo(map);
@@ -144,6 +217,9 @@ export function FleetMap({
     }
 
     return () => {
+      clearTileTimeout();
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('online', handleOnline);
       resizeObserver?.disconnect();
       map.remove();
       mapRef.current = null;
@@ -379,6 +455,12 @@ export function FleetMap({
     cursor: 'pointer'
   };
 
+  const hasLocationData =
+    buses.some((b) => Number.isFinite(Number(b?.currentLocation?.lat)) && Number.isFinite(Number(b?.currentLocation?.lng)) && b?.currentLocation?.lat != null && b?.currentLocation?.lng != null) ||
+    Boolean(route?.stops?.length) ||
+    Boolean(routes?.some((r) => r?.stops?.length)) ||
+    studentLocations.some((s) => Number.isFinite(Number(s?.lat)) && Number.isFinite(Number(s?.lng)));
+
   const hasLegend = showLegend && (buses.length > 0 || route?.stops?.length > 0 || studentLocations.length > 0);
 
   return (
@@ -394,6 +476,111 @@ export function FleetMap({
             height: '100%', minHeight: 300
           }}
         />
+
+        {tileState === 'loading' ? (
+          <div
+            role="status"
+            aria-live="polite"
+            style={{
+              position: 'absolute',
+              top: 12,
+              left: 12,
+              zIndex: 450,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 8,
+              padding: '7px 12px',
+              borderRadius: 9999,
+              backgroundColor: 'var(--topbar-bg)',
+              border: 'var(--border-hairline)',
+              color: 'var(--text-primary)',
+              fontSize: '0.78rem',
+              fontWeight: 500,
+              backdropFilter: 'blur(10px)',
+              boxShadow: 'var(--shadow-sm)'
+            }}
+          >
+            <span className="btn-spinner" aria-hidden="true" style={{ width: 13, height: 13 }} />
+            <span>Loading map…</span>
+          </div>
+        ) : tileState === 'timeout' || tileState === 'error' ? (
+          <div
+            role="alert"
+            style={{
+              position: 'absolute',
+              top: 12,
+              left: 12,
+              right: 162,
+              maxWidth: 360,
+              zIndex: 450,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+              flexWrap: 'wrap',
+              padding: '9px 12px',
+              borderRadius: 'var(--radius-control)',
+              backgroundColor: tileState === 'error' ? 'var(--danger-surface)' : 'var(--amber-surface)',
+              border: tileState === 'error' ? '1px solid var(--danger-border)' : '1px solid var(--amber-border)',
+              color: tileState === 'error' ? 'var(--danger-ink)' : 'var(--amber-ink)',
+              fontSize: '0.8rem',
+              fontWeight: 500,
+              boxShadow: 'var(--shadow-sm)'
+            }}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <AlertTriangle size={15} aria-hidden="true" />
+              {tileState === 'timeout'
+                ? 'Map tiles are taking too long to load.'
+                : 'Map tiles could not load. Check your connection.'}
+            </span>
+            <button
+              type="button"
+              onClick={handleRetryTiles}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                minHeight: 34,
+                padding: '0 10px',
+                borderRadius: 8,
+                border: '1px solid currentColor',
+                background: 'var(--bg-surface)',
+                color: 'var(--text-primary)',
+                fontSize: '0.78rem',
+                fontWeight: 600,
+                cursor: 'pointer'
+              }}
+            >
+              <RefreshCw size={13} aria-hidden="true" /> Retry
+            </button>
+          </div>
+        ) : null}
+
+        {!hasLocationData && !onPickCoordinates ? (
+          <div
+            role="status"
+            style={{
+              position: 'absolute',
+              bottom: 34,
+              left: 12,
+              right: 12,
+              maxWidth: 360,
+              zIndex: 450,
+              padding: '9px 12px',
+              borderRadius: 'var(--radius-control)',
+              backgroundColor: 'var(--topbar-bg)',
+              border: 'var(--border-hairline)',
+              color: 'var(--text-primary)',
+              fontSize: '0.8rem',
+              fontWeight: 500,
+              backdropFilter: 'blur(10px)',
+              boxShadow: 'var(--shadow-sm)'
+            }}
+          >
+            Location unavailable — waiting for bus GPS or route stops.
+          </div>
+        ) : null}
 
         {/* Spatial Map Controls (Top-Right avoids bottom-right Leaflet attribution overlap) */}
         <div

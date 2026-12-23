@@ -250,7 +250,7 @@ export function ForgotPasswordPage() {
           <ErrorState title="Could not send reset link" message={errorMsg} />
         </div>
       ) : null}
-      <form onSubmit={handleSubmit(onSubmit)} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <form noValidate onSubmit={handleSubmit(onSubmit)} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <Input label="Email" type="email" error={errors.email?.message} {...register('email')} />
         <Button
           type="submit"

@@ -38,11 +38,37 @@ async function getSafeRoadSession(firebaseUser) {
   return request;
 }
 
+const LAST_PORTAL_KEY = 'saferoad-last-portal';
+
+function readLastPortal() {
+  try {
+    return sessionStorage.getItem(LAST_PORTAL_KEY) === 'driver' ? 'driver' : 'parent';
+  } catch {
+    return 'parent';
+  }
+}
+
+function writeLastPortal(role) {
+  const portal = role === 'driver' ? 'driver' : 'parent';
+  try {
+    sessionStorage.setItem(LAST_PORTAL_KEY, portal);
+  } catch {
+    // Ignore storage errors in restricted browsing modes.
+  }
+  return portal;
+}
+
 export function AuthProvider({ children }) {
   const queryClient = useQueryClient();
   const creatingIdentity = useRef(false);
   const [user, setUser] = useState(null);
+  const [lastPortal, setLastPortal] = useState(readLastPortal);
   const [isInitializing, setIsInitializing] = useState(true);
+
+  const applyUser = useCallback((nextUser) => {
+    if (nextUser) setLastPortal(writeLastPortal(nextUser.role));
+    setUser(nextUser);
+  }, []);
 
   const clearSession = useCallback(() => {
     setAccessToken(null);
@@ -59,9 +85,9 @@ export function AuthProvider({ children }) {
     if (list && ['routes', 'buses'].includes(list.name) && list.meta?.limit === 8 && list.meta.page === 1) {
       queryClient.setQueryData([list.name, 1, '', ''], { data: list.data, meta: list.meta });
     }
-    setUser(session.user);
+    applyUser(session.user);
     return session.user;
-  }, [queryClient]);
+  }, [applyUser, queryClient]);
 
   useEffect(() => {
     registerUnauthorizedHandler(clearSession);
@@ -169,9 +195,9 @@ export function AuthProvider({ children }) {
       headers: { Authorization: `Bearer ${idToken}` }
     });
     setAccessToken(res.data.data.accessToken);
-    setUser(res.data.data.user);
+    applyUser(res.data.data.user);
     return res.data.data.user;
-  }, []);
+  }, [applyUser]);
 
   const logout = useCallback(async () => {
     try {
@@ -184,13 +210,14 @@ export function AuthProvider({ children }) {
 
   const refreshProfile = useCallback(async () => {
     const res = await api.get('/auth/me');
-    setUser(res.data.data.user);
+    applyUser(res.data.data.user);
     return res.data.data.user;
-  }, []);
+  }, [applyUser]);
 
   const value = useMemo(
     () => ({
       user,
+      lastPortal,
       isAuthenticated: Boolean(user),
       isInitializing,
       login,
@@ -201,7 +228,7 @@ export function AuthProvider({ children }) {
       refreshProfile,
       getAuthErrorMessage: getFirebaseAuthMessage
     }),
-    [user, isInitializing, login, loginWithGoogle, beginGoogleSignIn, register, logout, refreshProfile]
+    [user, lastPortal, isInitializing, login, loginWithGoogle, beginGoogleSignIn, register, logout, refreshProfile]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

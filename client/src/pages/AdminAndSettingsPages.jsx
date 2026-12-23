@@ -367,10 +367,26 @@ export function AdminUsersPage() {
       >
         {formError ? <ErrorState summaryRef={errorSummaryRef} title="Check user details" message={formError} /> : null}
         <form
+          noValidate
           onSubmit={(e) => {
             e.preventDefault();
             setFormError('');
-            setFieldErrors({});
+            const nextErrors = {};
+            if (form.name.trim().length < 2) nextErrors.name = 'Enter a full name (at least 2 characters).';
+            if (!editing) {
+              if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
+                nextErrors.email = 'Enter a valid email address.';
+              }
+              if (form.password.length < 8 || !/[A-Z]/.test(form.password) || !/[a-z]/.test(form.password) || !/[0-9]/.test(form.password)) {
+                nextErrors.password = 'Use 8+ characters with uppercase, lowercase, and a number.';
+              }
+            }
+            setFieldErrors(nextErrors);
+            if (Object.keys(nextErrors).length > 0) {
+              setFormError('Please fix the highlighted fields.');
+              requestAnimationFrame(() => errorSummaryRef.current?.focus());
+              return;
+            }
             saveMutation.mutate();
           }}
           style={{ display: 'flex', flexDirection: 'column', gap: 16, marginTop: formError ? 16 : 0 }}
@@ -472,6 +488,9 @@ export function SettingsPage() {
   });
   const [banner, setBanner] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [profileErrors, setProfileErrors] = useState({});
+  const [passwordErrors, setPasswordErrors] = useState({});
+  const [sysErrors, setSysErrors] = useState({});
 
   const isAdminOrManager = ['manager', 'admin'].includes(user?.role);
 
@@ -590,16 +609,26 @@ export function SettingsPage() {
             </h2>
           </div>
           <form
+            noValidate
             onSubmit={(e) => {
               e.preventDefault();
+              if (profile.name.trim().length < 2) {
+                setProfileErrors({ name: 'Enter your full name (at least 2 characters).' });
+                return;
+              }
+              setProfileErrors({});
               profileMutation.mutate();
             }}
             style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
           >
             <Input
               label="Full Name"
+              error={profileErrors.name}
               value={profile.name}
-              onChange={(e) => setProfile({ ...profile, name: e.target.value })}
+              onChange={(e) => {
+                setProfile({ ...profile, name: e.target.value });
+                if (profileErrors.name) setProfileErrors({});
+              }}
             />
             <Input label="Email" value={user?.email || ''} disabled />
             <Input
@@ -636,8 +665,16 @@ export function SettingsPage() {
             </h2>
           </div>
           <form
+            noValidate
             onSubmit={(e) => {
               e.preventDefault();
+              const nextErrors = {};
+              if (!passwords.currentPassword) nextErrors.currentPassword = 'Enter your current password.';
+              if (passwords.newPassword.length < 8 || !/[A-Z]/.test(passwords.newPassword) || !/[a-z]/.test(passwords.newPassword) || !/[0-9]/.test(passwords.newPassword)) {
+                nextErrors.newPassword = 'Use 8+ characters with uppercase, lowercase, and a number.';
+              }
+              setPasswordErrors(nextErrors);
+              if (Object.keys(nextErrors).length > 0) return;
               passwordMutation.mutate();
             }}
             style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
@@ -646,15 +683,23 @@ export function SettingsPage() {
               label="Current Password"
               type="password"
               required
+              error={passwordErrors.currentPassword}
               value={passwords.currentPassword}
-              onChange={(e) => setPasswords({ ...passwords, currentPassword: e.target.value })}
+              onChange={(e) => {
+                setPasswords({ ...passwords, currentPassword: e.target.value });
+                if (passwordErrors.currentPassword) setPasswordErrors((prev) => ({ ...prev, currentPassword: '' }));
+              }}
             />
             <Input
               label="New Password"
               type="password"
               required
+              error={passwordErrors.newPassword}
               value={passwords.newPassword}
-              onChange={(e) => setPasswords({ ...passwords, newPassword: e.target.value })}
+              onChange={(e) => {
+                setPasswords({ ...passwords, newPassword: e.target.value });
+                if (passwordErrors.newPassword) setPasswordErrors((prev) => ({ ...prev, newPassword: '' }));
+              }}
             />
             <div>
               <Button type="submit" variant="secondary" loading={passwordMutation.isPending}>
@@ -701,8 +746,20 @@ export function SettingsPage() {
             </Badge>
           </div>
           <form
+            noValidate
             onSubmit={(e) => {
               e.preventDefault();
+              const nextErrors = {};
+              if (sysForm.schoolName.trim().length < 2) nextErrors.schoolName = 'Enter a school name (at least 2 characters).';
+              if (sysForm.supportEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(sysForm.supportEmail.trim())) {
+                nextErrors.supportEmail = 'Enter a valid email address.';
+              }
+              const threshold = Number(sysForm.delayAlertThresholdMinutes);
+              if (!Number.isFinite(threshold) || threshold < 1 || threshold > 120) {
+                nextErrors.delayAlertThresholdMinutes = 'Enter a value between 1 and 120 minutes.';
+              }
+              setSysErrors(nextErrors);
+              if (Object.keys(nextErrors).length > 0) return;
               sysMutation.mutate();
             }}
             style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
@@ -711,15 +768,23 @@ export function SettingsPage() {
               <Input
                 label="School Name"
                 disabled={user?.role !== 'admin'}
+                error={sysErrors.schoolName}
                 value={sysForm.schoolName}
-                onChange={(e) => setSysForm({ ...sysForm, schoolName: e.target.value })}
+                onChange={(e) => {
+                  setSysForm({ ...sysForm, schoolName: e.target.value });
+                  if (sysErrors.schoolName) setSysErrors((prev) => ({ ...prev, schoolName: '' }));
+                }}
               />
               <Input
                 label="Transport Support Email"
                 placeholder="school@example.in"
                 disabled={user?.role !== 'admin'}
+                error={sysErrors.supportEmail}
                 value={sysForm.supportEmail}
-                onChange={(e) => setSysForm({ ...sysForm, supportEmail: e.target.value })}
+                onChange={(e) => {
+                  setSysForm({ ...sysForm, supportEmail: e.target.value });
+                  if (sysErrors.supportEmail) setSysErrors((prev) => ({ ...prev, supportEmail: '' }));
+                }}
               />
             </div>
             <div className="grid-2">
@@ -727,10 +792,12 @@ export function SettingsPage() {
                 label="Delay Alert Threshold (minutes)"
                 type="number"
                 disabled={user?.role !== 'admin'}
+                error={sysErrors.delayAlertThresholdMinutes}
                 value={sysForm.delayAlertThresholdMinutes}
-                onChange={(e) =>
-                  setSysForm({ ...sysForm, delayAlertThresholdMinutes: Number(e.target.value) })
-                }
+                onChange={(e) => {
+                  setSysForm({ ...sysForm, delayAlertThresholdMinutes: Number(e.target.value) });
+                  if (sysErrors.delayAlertThresholdMinutes) setSysErrors((prev) => ({ ...prev, delayAlertThresholdMinutes: '' }));
+                }}
               />
             </div>
             {user?.role === 'admin' ? (

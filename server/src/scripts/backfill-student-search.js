@@ -1,12 +1,11 @@
 import { disconnectDb, connectDb } from '../config/db.js';
-import { env } from '../config/env.js';
 import { Student } from '../models/Student.js';
 import { createStudentSearchPrefixes } from '../services/student-search.js';
 
 const CONCURRENCY = 20;
 
 async function backfillStudentSearch() {
-  await connectDb(env.MONGO_URI);
+  await connectDb();
   const students = await Student.find({})
     .select('_id fullName studentCode grade')
     .lean();

@@ -355,7 +355,13 @@ export async function updateTripLocation(user, tripId, payload) {
     trip.currentStopOrder = nextStop.order;
   }
 
-  const busLocation = { ...trip.currentLocation, heading: payload.heading ?? null };
+  const busLocation = {
+    lat: payload.lat,
+    lng: payload.lng,
+    speedKmh: payload.speedKmh,
+    updatedAt: receivedAt,
+    heading: payload.heading ?? null
+  };
   const [, busUpdate] = await Promise.all([
     trip.save(),
     Bus.updateOne(
@@ -430,13 +436,14 @@ export async function updateStudentCheckin(user, tripId, studentId, { status }) 
   );
 
   if (idx < 0) throw new ApiError(403, 'STUDENT_NOT_ON_TRIP', 'This student is not on the trip manifest');
+  const previousStatus = trip.studentCheckins[idx].status;
   trip.studentCheckins[idx].status = status;
   trip.studentCheckins[idx].updatedAt = new Date();
   trip.studentCheckins[idx].updatedBy = user._id;
 
   await trip.save();
 
-  if (status === 'checked_in' || status === 'picked_up' || status === 'dropped_off') {
+  if (previousStatus !== status && (status === 'checked_in' || status === 'picked_up' || status === 'dropped_off')) {
     const statusLabel = status === 'checked_in' ? 'checked in at the pickup point' : status.replace('_', ' ');
     await createNotificationsForUsers(studentAccountRecipients([student]), {
       type: status === 'checked_in' ? 'student_checked_in' : status === 'picked_up' ? 'student_pickup' : 'student_dropoff',

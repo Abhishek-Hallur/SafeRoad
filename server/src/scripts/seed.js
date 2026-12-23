@@ -11,8 +11,8 @@ import { Trip } from '../models/Trip.js';
 import { User } from '../models/User.js';
 
 export async function runSeed({ silent = false } = {}) {
-  if (env.DATABASE_PROVIDER === 'firestore' && !env.isTest) {
-    throw new Error('Sample data reset is blocked for Firestore. Use the test database only.');
+  if (!env.isTest || !process.env.FIRESTORE_EMULATOR_HOST) {
+    throw new Error('Sample data reset is blocked outside the Firestore Emulator test environment.');
   }
   const log = (...args) => {
     if (!silent) logger.info(...args);

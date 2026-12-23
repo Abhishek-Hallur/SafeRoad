@@ -26,8 +26,12 @@ function driverAssignment(data) {
   const scheduled = trips.filter(t => t.status === 'scheduled')
     .sort((a,b) => new Date(a.scheduledStartAt) - new Date(b.scheduledStartAt));
   const trip = current || scheduled[0];
-  const bus = trip ? data.buses?.find(b => String(b._id) === String(trip.busId?._id || trip.busId)) ||
-    (trip.busId?.busNumber ? trip.busId : null) : data?.buses?.[0];
+  const bus = trip
+    ? data.buses?.find(b => String(b._id) === String(trip.busId?._id || trip.busId)) ||
+      (trip.busId?.busNumber ? trip.busId : null) ||
+      data?.buses?.[0] ||
+      null
+    : data?.buses?.[0] || null;
   return { bus, trip };
 }
 
@@ -39,6 +43,7 @@ export function DriverNavigationScreen() {
   const [addStudentsOpen, setAddStudentsOpen] = useState(false);
   const [delayMinutes, setDelayMinutes] = useState(10);
   const [delayReason, setDelayReason] = useState('');
+  const [delayErrors, setDelayErrors] = useState({});
   const [busScanOpen, setBusScanOpen] = useState(false);
   const [checkedBus, setCheckedBus] = useState(null);
 
@@ -417,26 +422,51 @@ export function DriverNavigationScreen() {
         isOpen={delayModalOpen}
         title="Bus is late"
         subtitle="Parents on this route and school admins will be notified immediately."
-        onClose={() => { setActionError(''); setDelayModalOpen(false); }}
+        onClose={() => { setActionError(''); setDelayErrors({}); setDelayModalOpen(false); }}
       >
         {error}
-        <form onSubmit={e => { e.preventDefault(); delayMutation.mutate(); }} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <form
+          noValidate
+          onSubmit={e => {
+            e.preventDefault();
+            const nextErrors = {};
+            const mins = Number(delayMinutes);
+            if (!Number.isFinite(mins) || mins < 1 || mins > 180) {
+              nextErrors.delayMinutes = 'Enter a delay between 1 and 180 minutes.';
+            }
+            if (delayReason.trim().length < 3) {
+              nextErrors.delayReason = 'Enter a short reason (at least 3 characters).';
+            }
+            setDelayErrors(nextErrors);
+            if (Object.keys(nextErrors).length > 0) return;
+            delayMutation.mutate();
+          }}
+          style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
+        >
           <Input
             label="How many minutes late?"
             type="number"
             min={1}
             max={180}
             required
+            error={delayErrors.delayMinutes}
             value={delayMinutes}
-            onChange={(e) => setDelayMinutes(e.target.value)}
+            onChange={(e) => {
+              setDelayMinutes(e.target.value);
+              if (delayErrors.delayMinutes) setDelayErrors((prev) => ({ ...prev, delayMinutes: '' }));
+            }}
           />
           <Textarea
             label="Why is the bus late?" minLength={3} maxLength={240}
             placeholder="Heavy traffic near the market"
             rows={3}
             required
+            error={delayErrors.delayReason}
             value={delayReason}
-            onChange={(e) => setDelayReason(e.target.value)}
+            onChange={(e) => {
+              setDelayReason(e.target.value);
+              if (delayErrors.delayReason) setDelayErrors((prev) => ({ ...prev, delayReason: '' }));
+            }}
           />
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
             <Button variant="ghost" onClick={() => setDelayModalOpen(false)}>
@@ -462,6 +492,7 @@ export function DriverIssuesScreen() {
   const [attachment, setAttachment] = useState(null);
   const [banner, setBanner] = useState('');
   const [formError, setFormError] = useState('');
+  const [descriptionError, setDescriptionError] = useState('');
 
   const incidentsQuery = useQuery({
     queryKey: ['driver', 'issues'],
@@ -516,7 +547,19 @@ export function DriverIssuesScreen() {
 
       <Card>
         <h2 style={{ margin: '0 0 12px' }}>Tell the school</h2>
-        <form onSubmit={event => { event.preventDefault(); submitMutation.mutate(); }} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <form
+          noValidate
+          onSubmit={event => {
+            event.preventDefault();
+            if (description.trim().length < 5) {
+              setDescriptionError('Tell us what happened (at least 5 characters).');
+              return;
+            }
+            setDescriptionError('');
+            submitMutation.mutate();
+          }}
+          style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
+        >
           <div className="grid-2">
             <Select label="What is the problem?" value={category} onChange={(e) => setCategory(e.target.value)}>
               <option value="delay">Bus is late</option>
@@ -546,8 +589,12 @@ export function DriverIssuesScreen() {
             label="Tell us what happened" minLength={5} maxLength={1000}
             placeholder="Include stop name, road conditions, or bus details"
             rows={3}
+            error={descriptionError}
             value={description}
-            onChange={(e) => setDescription(e.target.value)}
+            onChange={(e) => {
+              setDescription(e.target.value);
+              if (descriptionError) setDescriptionError('');
+            }}
             required
           />
           <div className="field-group">
@@ -638,6 +685,7 @@ export function DriverProfileScreen() {
   const [phone, setPhone] = useState(user?.phone || '');
   const [banner, setBanner] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [nameError, setNameError] = useState('');
 
   useEffect(() => {
     setName(user?.name || '');
@@ -673,8 +721,29 @@ export function DriverProfileScreen() {
         <div style={{ paddingBottom: 16, marginBottom: 16, borderBottom: 'var(--border-hairline)' }}>
           <ProfileAvatar user={user} size="lg" editable onUpdated={refreshProfile} />
         </div>
-        <form onSubmit={event => { event.preventDefault(); saveMutation.mutate(); }} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <Input label="Full name" value={name} onChange={(e) => setName(e.target.value)} required />
+        <form
+          noValidate
+          onSubmit={event => {
+            event.preventDefault();
+            if (name.trim().length < 2) {
+              setNameError('Enter your full name (at least 2 characters).');
+              return;
+            }
+            setNameError('');
+            saveMutation.mutate();
+          }}
+          style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
+        >
+          <Input
+            label="Full name"
+            value={name}
+            error={nameError}
+            onChange={(e) => {
+              setName(e.target.value);
+              if (nameError) setNameError('');
+            }}
+            required
+          />
           <div>
             <Input label="Email" value={user?.email || ''} disabled />
             <p style={{ margin: '4px 0 0', fontSize: '0.75rem', color: 'var(--text-muted)' }}>

@@ -11,7 +11,8 @@
     "start": "node src/server.js",
     "backfill:student-search": "node src/scripts/backfill-student-search.js",
     "migrate:firestore": "node src/scripts/migrate-mongodb-to-firestore.js",
-    "test": "vitest run tests",
+    "test": "npx --yes firebase-tools@latest emulators:exec --config ../firebase.json --only firestore --project demo-saferoad-test \"vitest run tests --maxWorkers=1\"",
+    "test:unit": "vitest run tests/firestore-model.test.js tests/trip-query.test.js",
     "test:watch": "vitest"
   },
   "dependencies": {
@@ -35,7 +36,6 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "mongodb-memory-server": "^12.0.0",
     "supertest": "^7.0.0",
     "vite": "^6.4.6",
     "vitest": "^5.1.2"

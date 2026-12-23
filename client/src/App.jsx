@@ -1,5 +1,5 @@
 import { Suspense, lazy } from 'react';
-import { Navigate, Route, Routes, useParams } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { AppShell } from './components/AppShell.jsx';
 import { ProtectedRoute, getHomeRouteForRole } from './components/ProtectedRoute.jsx';
 import { LoadingState } from './components/StateBlocks.jsx';
@@ -123,6 +123,22 @@ function PortalLoginRoute() {
   return <PublicOnly><LoginPage key={portal} portal={portal} /></PublicOnly>;
 }
 
+function RouteSuspense({ children }) {
+  const { pathname } = useLocation();
+  return (
+    <Suspense
+      key={pathname}
+      fallback={
+        <div style={{ padding: '32px 16px', maxWidth: 640, margin: '0 auto' }}>
+          <LoadingState rows={3} label="Loading screen" />
+        </div>
+      }
+    >
+      {children}
+    </Suspense>
+  );
+}
+
 export default function App() {
   return (
     <Suspense
@@ -136,20 +152,22 @@ export default function App() {
         <Route
           path="/"
           element={
-            <PublicOnly>
-              <LandingPage />
-            </PublicOnly>
+            <RouteSuspense>
+              <PublicOnly>
+                <LandingPage />
+              </PublicOnly>
+            </RouteSuspense>
           }
         />
         <Route path="/login" element={<Navigate to="/login/parent" replace />} />
-        <Route path="/login/:portal" element={<PortalLoginRoute />} />
+        <Route path="/login/:portal" element={<RouteSuspense><PortalLoginRoute /></RouteSuspense>} />
         <Route path="/register" element={<Navigate to="/register/parent" replace />} />
         {['parent', 'driver'].map((portal) => (
-          <Route key={portal} path={`/register/${portal}`} element={<PublicOnly><RegisterPage key={portal} portal={portal} /></PublicOnly>} />
+          <Route key={portal} path={`/register/${portal}`} element={<RouteSuspense><PublicOnly><RegisterPage key={portal} portal={portal} /></PublicOnly></RouteSuspense>} />
         ))}
-        <Route path="/forgot-password" element={<PublicOnly><ForgotPasswordPage /></PublicOnly>} />
-        <Route path="/reset-password" element={<PublicOnly><ResetPasswordPage /></PublicOnly>} />
-        <Route path="/account-status" element={<ProtectedRoute><AccountStatusPage /></ProtectedRoute>} />
+        <Route path="/forgot-password" element={<RouteSuspense><PublicOnly><ForgotPasswordPage /></PublicOnly></RouteSuspense>} />
+        <Route path="/reset-password" element={<RouteSuspense><PublicOnly><ResetPasswordPage /></PublicOnly></RouteSuspense>} />
+        <Route path="/account-status" element={<RouteSuspense><ProtectedRoute><AccountStatusPage /></ProtectedRoute></RouteSuspense>} />
 
         <Route
           element={

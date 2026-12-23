@@ -4,7 +4,6 @@ import { Student } from '../models/Student.js';
 import { Trip } from '../models/Trip.js';
 import { queryTrips } from './trip-query.service.js';
 import { User } from '../models/User.js';
-import { env } from '../config/env.js';
 import { ApiError } from '../utils/ApiError.js';
 import { buildPaginationMeta, parsePagination } from '../utils/pagination.js';
 import { computeStopEtas } from './trip.service.js';
@@ -65,37 +64,28 @@ export async function listStudents(query) {
         meta: buildPaginationMeta({ page, limit, total: 0 })
       };
     }
-    if (env.DATABASE_PROVIDER === 'firestore') {
-      const candidates = await Student.find({ searchPrefixes: { $in: terms } }).lean();
-      const matching = candidates
-        .filter((student) => !query.routeId || String(student.routeId) === String(query.routeId))
-        .filter((student) => typeof query.isActive !== 'boolean' || student.isActive === query.isActive)
-        .sort((left, right) => String(left.fullName || '').localeCompare(String(right.fullName || ''), 'en-IN', { sensitivity: 'base' }));
-      const pageRecords = matching.slice(skip, skip + limit);
-      const hydrated = [];
+    const candidates = await Student.find({ searchPrefixes: { $in: terms } }).lean();
+    const matching = candidates
+      .filter((student) => !query.routeId || String(student.routeId) === String(query.routeId))
+      .filter((student) => typeof query.isActive !== 'boolean' || student.isActive === query.isActive)
+      .sort((left, right) => String(left.fullName || '').localeCompare(String(right.fullName || ''), 'en-IN', { sensitivity: 'base' }));
+    const pageRecords = matching.slice(skip, skip + limit);
+    const hydrated = [];
 
-      for (let offset = 0; offset < pageRecords.length; offset += 30) {
-        const pageChunk = pageRecords.slice(offset, offset + 30);
-        const batch = await Student.find({ _id: { $in: pageChunk.map((student) => student._id) } })
-          .populate('parentId', 'name email phone')
-          .populate('routeId', 'name code direction stops')
-          .lean();
-        const byId = new Map(batch.map((student) => [String(student._id), student]));
-        hydrated.push(...pageChunk.map((student) => byId.get(String(student._id))).filter(Boolean));
-      }
-
-      return {
-        items: hydrated,
-        meta: buildPaginationMeta({ page, limit, total: matching.length })
-      };
-    } else {
-      const escapedTerms = terms.map((term) => new RegExp(`(?:^|\\s)${escapeRegex(term)}`, 'i'));
-      filter.$or = [
-        ...escapedTerms.map((regex) => ({ fullName: regex })),
-        ...escapedTerms.map((regex) => ({ studentCode: regex })),
-        ...escapedTerms.map((regex) => ({ grade: regex }))
-      ];
+    for (let offset = 0; offset < pageRecords.length; offset += 30) {
+      const pageChunk = pageRecords.slice(offset, offset + 30);
+      const batch = await Student.find({ _id: { $in: pageChunk.map((student) => student._id) } })
+        .populate('parentId', 'name email phone')
+        .populate('routeId', 'name code direction stops')
+        .lean();
+      const byId = new Map(batch.map((student) => [String(student._id), student]));
+      hydrated.push(...pageChunk.map((student) => byId.get(String(student._id))).filter(Boolean));
     }
+
+    return {
+      items: hydrated,
+      meta: buildPaginationMeta({ page, limit, total: matching.length })
+    };
   }
 
   const [items, total] = await Promise.all([
@@ -117,6 +107,24 @@ export async function listStudents(query) {
 
 export async function createStudent(data) {
   await validateStudentRefs(data);
+  if (data.guardianMobile) {
+    const normalizedName = String(data.fullName || '').trim().replace(/\s+/g, ' ').toLowerCase();
+    const normalizedGrade = String(data.grade || '').trim().replace(/\s+/g, ' ').toLowerCase();
+    const existingForGuardian = await Student.find({ guardianMobile: data.guardianMobile })
+      .select('_id fullName grade isActive')
+      .lean();
+    const duplicate = existingForGuardian.find(
+      (student) =>
+        student.isActive !== false &&
+        String(student.fullName || '').trim().replace(/\s+/g, ' ').toLowerCase() === normalizedName &&
+        String(student.grade || '').trim().replace(/\s+/g, ' ').toLowerCase() === normalizedGrade
+    );
+    if (duplicate) {
+      throw new ApiError(409, 'DUPLICATE_STUDENT', 'A student with this name, class, and parent mobile number already exists.', {
+        fullName: ['This student is already registered under the same parent mobile number']
+      });
+    }
+  }
   const suppliedCode = data.studentCode;
   let created;
   for (let attempt = 0; attempt < (suppliedCode ? 1 : 8); attempt += 1) {
@@ -228,13 +236,16 @@ export async function getParentOverview(parentId) {
     }
   }
 
-  const enriched = children.map((child) => {
+  const enriched = await Promise.all(children.map(async (child) => {
     const route = child.routeId || null;
     const routeKey = route ? String(route._id) : null;
     const trip = routeKey ? latestTripByRoute.get(routeKey) || null : null;
     const available = busByRoute.get(routeKey) || [];
-    const bus = trip ? available.find(item => String(item._id) === String(trip.busId)) || null :
+    let bus = trip ? available.find(item => String(item._id) === String(trip.busId)) || null :
       available.length === 1 ? available[0] : null;
+    if (!bus && trip?.busId) {
+      bus = await Bus.findById(trip.busId).populate('driverId', 'name phone').lean();
+    }
 
     const stopEtas = route && trip ? computeStopEtas(route, trip) : [];
     const targetStopId = route?.direction === 'afternoon_dropoff'
@@ -255,6 +266,7 @@ export async function getParentOverview(parentId) {
       },
       route,
       bus,
+      routeBusCount: available.length,
       activeTrip: trip ? {
         _id: trip._id, status: trip.status, scheduledStartAt: trip.scheduledStartAt,
         currentLocation: trip.currentLocation, delayMinutes: trip.delayMinutes, delayReason: trip.delayReason
@@ -263,7 +275,7 @@ export async function getParentOverview(parentId) {
       etaToChildStop: childStopEta,
       todayCheckin
     };
-  });
+  }));
 
   return { children: enriched };
 }

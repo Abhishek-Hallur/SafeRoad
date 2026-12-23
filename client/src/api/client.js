@@ -79,6 +79,12 @@ api.interceptors.response.use(
 );
 
 export function getApiErrorMessage(err, fallback = 'Something went wrong') {
+  if (err?.code === 'ECONNABORTED' || err?.code === 'ETIMEDOUT') {
+    return 'Request timed out. Please check your connection and try again.';
+  }
+  if (!err?.response && err?.message === 'Network Error') {
+    return 'Unable to reach the server. Check your internet connection and try again.';
+  }
   return err?.response?.data?.error?.message || err?.message || fallback;
 }
 

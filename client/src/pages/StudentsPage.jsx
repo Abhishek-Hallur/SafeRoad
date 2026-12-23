@@ -217,10 +217,27 @@ export function StudentsPage() {
   function submit(event) {
     event.preventDefault();
     setFormError('');
-    setFieldErrors({});
     if (transportSetupOpen) {
+      setFieldErrors({});
       const { routeId, pickupStopId, dropoffStopId, pickupLocation, dropoffLocation } = form;
       saveMutation.mutate({ routeId, pickupStopId, dropoffStopId, pickupLocation, dropoffLocation });
+      return;
+    }
+    const nextErrors = {};
+    if (form.fullName.trim().length < 2) nextErrors.fullName = 'Enter the student’s full name (at least 2 characters).';
+    if (!editing && !form.grade.trim()) nextErrors.grade = 'Enter the student’s class.';
+    if (!form.guardianMobile.trim()) {
+      nextErrors.guardianMobile = 'Enter the parent’s mobile number.';
+    } else if (!/^(?:\+?91[ -]?)?[6-9]\d{4}[ -]?\d{5}$/.test(form.guardianMobile.trim())) {
+      nextErrors.guardianMobile = 'Enter a valid 10-digit mobile number.';
+    }
+    if (form.studentEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.studentEmail.trim())) {
+      nextErrors.studentEmail = 'Enter a valid email address.';
+    }
+    setFieldErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) {
+      setFormError('Please fix the highlighted fields.');
+      requestAnimationFrame(() => errorSummaryRef.current?.focus());
       return;
     }
     const { fullName, grade, guardianMobile, studentEmail, parentId } = form;
@@ -232,7 +249,7 @@ export function StudentsPage() {
   if (modalOpen) return <div className="page-stack">
     <h1 className="page-title">{transportSetupOpen ? 'Assign a bus' : editing ? 'Edit student' : 'Add student'}</h1>
     {transportSetupOpen && <strong>{editing.fullName} · Class {editing.grade}</strong>}
-    <form className="school-panel student-form" onSubmit={submit}>
+    <form noValidate className="school-panel student-form" onSubmit={submit}>
       <div className="school-fields">
         {formError && <ErrorState summaryRef={errorSummaryRef} title="Check student details" message={formError} />}
         {transportSetupOpen ? <>

@@ -1,8 +1,9 @@
 import { Bell, BusFront, House, MapPinned, Users, UserCheck, MessageCircle, User } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { Suspense, useEffect, useRef } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { ThemeToggle } from './ThemeToggle.jsx';
 import { ProfileAvatar } from './ProfileAvatar.jsx';
+import { LoadingState } from './StateBlocks.jsx';
 import '../styles/admin.css';
 
 const adminTabs = [
@@ -84,7 +85,9 @@ export function SchoolShell({ user, onLogout, unread }) {
       {transportPage && <nav className="school-subnav" aria-label="Transport">
         {transport.map(([url, label]) => <NavLink key={url} to={url}>{label}</NavLink>)}
       </nav>}
-      <Outlet />
+      <Suspense key={pathname} fallback={<LoadingState rows={3} label="Loading page" />}>
+        <Outlet />
+      </Suspense>
     </main>
   </div>;
 }

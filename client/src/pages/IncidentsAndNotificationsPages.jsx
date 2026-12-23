@@ -398,10 +398,19 @@ export function IncidentsPage() {
           />
         ) : null}
         <form
+          noValidate
           onSubmit={(e) => {
             e.preventDefault();
             setFormError('');
-            setFieldErrors({});
+            const nextErrors = {};
+            if (form.title.trim().length < 3) nextErrors.title = 'Enter a short summary (at least 3 characters).';
+            if (form.description.trim().length < 5) nextErrors.description = 'Describe what happened (at least 5 characters).';
+            setFieldErrors(nextErrors);
+            if (Object.keys(nextErrors).length > 0) {
+              setFormError('Please fix the highlighted fields.');
+              requestAnimationFrame(() => errorSummaryRef.current?.focus());
+              return;
+            }
             createMutation.mutate();
           }}
           style={{ display: 'flex', flexDirection: 'column', gap: 16, marginTop: formError ? 16 : 0 }}
@@ -503,6 +512,7 @@ export function IncidentsPage() {
         onClose={() => setResolveTarget(null)}
       >
         <form
+          noValidate
           onSubmit={(e) => {
             e.preventDefault();
             statusMutation.mutate();
@@ -579,9 +589,10 @@ export function NotificationsPage() {
   });
 
   const notifications = notifQuery.data?.data || [];
-  const totalNotifications = notifQuery.data?.meta?.total ?? notifications.length;
-  const unreadCount = notifications.filter((n) => !n.isRead).length;
-  const readCount = notifications.length - unreadCount;
+  const meta = notifQuery.data?.meta;
+  const totalNotifications = meta?.totalAll ?? meta?.total ?? notifications.length;
+  const unreadCount = meta?.unreadCount ?? notifications.filter((n) => !n.isRead).length;
+  const readCount = Math.max(0, totalNotifications - unreadCount);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
@@ -641,7 +652,7 @@ export function NotificationsPage() {
           iconTone="neutral"
         />
         <StatCard
-          label="Unread in View"
+          label="Unread Alerts"
           value={unreadCount}
           hint={unreadCount > 0 ? 'Needs acknowledgment' : 'Inbox clear'}
           hintTone={unreadCount > 0 ? 'danger' : 'green'}
@@ -651,7 +662,7 @@ export function NotificationsPage() {
           iconTone={unreadCount > 0 ? 'coral' : 'neutral'}
         />
         <StatCard
-          label="Read in View"
+          label="Read Alerts"
           value={readCount}
           hint="Acknowledged alerts"
           icon={CheckCheck}

@@ -20,7 +20,7 @@ export function TrackingPage() {
   const trackingQuery = useQuery({
     queryKey: ['tracking', 'live'],
     queryFn: async () => {
-      const res = await api.get('/tracking/live');
+      const res = await api.get('/tracking/live', { timeout: 12000 });
       return res.data.data;
     },
     refetchInterval: 6000
@@ -102,11 +102,15 @@ export function TrackingPage() {
     const driver = activeBus.driverId;
     const signal = activeBus.lastSignalAt;
     const offline = activeBus.telemetryStatus === 'offline' || trackingQuery.isError;
+    const hasCoords = activeBus.currentLocation?.lat != null && activeBus.currentLocation?.lng != null;
     const onTrip = activeTripForBus && activeTripForBus.status !== 'scheduled';
     const state = activeBus.status === 'maintenance' ? 'In maintenance' : offline ? 'No signal' :
       activeBus.isDelayed ? 'Delayed' : onTrip ? 'On trip' : activeBus.telemetryStatus === 'idle' ? 'Stopped' : 'Moving';
     return <div className="page-stack">
-      {trackingQuery.isError && <div className="alert alert-warning" role="status">Connection lost. Trying again…</div>}
+      {trackingQuery.isError && <div className="alert alert-warning" role="status" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+        <span>{getApiErrorMessage(trackingQuery.error, 'Connection lost. Trying again…')}</span>
+        <Button variant="secondary" size="sm" onClick={() => trackingQuery.refetch()}><RefreshCw size={15} />Retry now</Button>
+      </div>}
       <div className="school-tracking">
         <section className="school-panel school-fields">
           <h1 className="page-title">Live bus map</h1>
@@ -117,7 +121,7 @@ export function TrackingPage() {
           </Select>
           <strong className={offline ? 'problem-icon' : 'review-icon'}>{state}</strong>
           <div>{driver?.name || 'No driver assigned'}
-            <small>{signal ? 'Last signal ' + new Date(signal).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'medium' }) : 'Waiting for first location'}</small>
+            <small>{!hasCoords ? 'Location unavailable — waiting for first GPS update' : signal ? 'Last signal ' + new Date(signal).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'medium' }) : 'Waiting for first location'}</small>
           </div>
           {onTrip && <div><strong>Next stop</strong>
             <small>{tripDetailQuery.isError ? 'Cannot load stops' : approachingStop ?

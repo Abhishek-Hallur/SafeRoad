@@ -18,6 +18,7 @@ export function ParentComplaintsScreen() {
   const [attachment, setAttachment] = useState(null);
   const [banner, setBanner] = useState('');
   const [formError, setFormError] = useState('');
+  const [descriptionError, setDescriptionError] = useState('');
 
   const incidentsQuery = useQuery({
     queryKey: ['parent', 'complaints'],
@@ -63,7 +64,19 @@ export function ParentComplaintsScreen() {
 
       <Card>
         <h2 style={{ margin: '0 0 12px' }}>Tell the school</h2>
-        <form onSubmit={event => { event.preventDefault(); submitMutation.mutate(); }} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <form
+          noValidate
+          onSubmit={event => {
+            event.preventDefault();
+            if (description.trim().length < 5) {
+              setDescriptionError('Tell us what happened (at least 5 characters).');
+              return;
+            }
+            setDescriptionError('');
+            submitMutation.mutate();
+          }}
+          style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
+        >
           <Select label="What is the problem?" value={category} onChange={(e) => setCategory(e.target.value)}>
             <option value="delay">Delay</option>
             <option value="safety">Safety</option>
@@ -74,8 +87,12 @@ export function ParentComplaintsScreen() {
             label="Tell us what happened" minLength={5} maxLength={1000}
             placeholder="Include the bus number, stop, and time if relevant"
             rows={3}
+            error={descriptionError}
             value={description}
-            onChange={(e) => setDescription(e.target.value)}
+            onChange={(e) => {
+              setDescription(e.target.value);
+              if (descriptionError) setDescriptionError('');
+            }}
             required
           />
           <div className="field-group">
@@ -167,6 +184,8 @@ export function ParentProfileScreen() {
   const [phone, setPhone] = useState(user?.phone || '');
   const [banner, setBanner] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [nameError, setNameError] = useState('');
+  const [childErrors, setChildErrors] = useState({});
 
   const overviewQuery = useQuery({
     queryKey: ['parent', 'overview'],
@@ -247,8 +266,29 @@ export function ParentProfileScreen() {
         <div style={{ paddingBottom: 16, marginBottom: 16, borderBottom: 'var(--border-hairline)' }}>
           <ProfileAvatar user={user} size="lg" editable onUpdated={refreshProfile} />
         </div>
-        <form onSubmit={event => { event.preventDefault(); saveParentMutation.mutate(); }} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <Input label="Full name" value={name} onChange={(e) => setName(e.target.value)} required />
+        <form
+          noValidate
+          onSubmit={event => {
+            event.preventDefault();
+            if (name.trim().length < 2) {
+              setNameError('Enter your full name (at least 2 characters).');
+              return;
+            }
+            setNameError('');
+            saveParentMutation.mutate();
+          }}
+          style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
+        >
+          <Input
+            label="Full name"
+            value={name}
+            error={nameError}
+            onChange={(e) => {
+              setName(e.target.value);
+              if (nameError) setNameError('');
+            }}
+            required
+          />
           <div>
             <Input label="Email" value={user?.email || ''} disabled />
             <p style={{ margin: '4px 0 0', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
@@ -278,12 +318,27 @@ export function ParentProfileScreen() {
             [student._id]: { ...vals, [field]: value }
           }));
 
+        const cErr = childErrors[student._id] || {};
         return (
           <details key={student._id} className="school-panel ride-details">
             <summary>{student.fullName} · {student.studentCode}</summary>
-            <form className="ride-options" onSubmit={e => { e.preventDefault(); saveChildMutation.mutate(student._id); }}>
+            <form
+              noValidate
+              className="ride-options"
+              onSubmit={e => {
+                e.preventDefault();
+                const nextErrors = {};
+                if (vals.fullName.trim().length < 2) nextErrors.fullName = 'Enter the child’s full name (at least 2 characters).';
+                if (vals.emergencyPhone.trim() && vals.emergencyName.trim().length < 2) nextErrors.emergencyName = 'Enter an emergency contact name.';
+                if (vals.emergencyName.trim() && vals.emergencyPhone.trim().length < 5) nextErrors.emergencyPhone = 'Enter an emergency contact phone number.';
+                setChildErrors((prev) => ({ ...prev, [student._id]: nextErrors }));
+                if (Object.keys(nextErrors).length > 0) return;
+                saveChildMutation.mutate(student._id);
+              }}
+            >
               <Input
                 label="Child's full name" required minLength={2} maxLength={100}
+                error={cErr.fullName}
                 value={vals.fullName}
                 onChange={(e) => updateField('fullName', e.target.value)}
               />
@@ -295,11 +350,13 @@ export function ParentProfileScreen() {
               <div className="grid-2">
                 <Input
                   label="Emergency contact name" required={!!vals.emergencyPhone} minLength={2} maxLength={80}
+                  error={cErr.emergencyName}
                   value={vals.emergencyName}
                   onChange={(e) => updateField('emergencyName', e.target.value)}
                 />
                 <Input
                   label="Emergency contact phone" type="tel" required={!!vals.emergencyName} minLength={5} maxLength={30}
+                  error={cErr.emergencyPhone}
                   value={vals.emergencyPhone}
                   onChange={(e) => updateField('emergencyPhone', e.target.value)}
                 />
