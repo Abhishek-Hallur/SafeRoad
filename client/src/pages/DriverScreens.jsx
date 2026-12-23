@@ -11,7 +11,6 @@ import {
   Plus,
   QrCode,
   RefreshCw,
-  ScanLine,
   Trash2,
   Users
 } from 'lucide-react';
@@ -28,7 +27,6 @@ import { Input, Select, Textarea } from '../components/FormFields.jsx';
 import { Modal } from '../components/Modal.jsx';
 import { ProfileAvatar } from '../components/ProfileAvatar.jsx';
 import { EmptyState, ErrorState, LoadingState, SuccessBanner } from '../components/StateBlocks.jsx';
-import { StudentScanModal } from '../components/StudentScanModal.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 
 const FleetMap = lazy(() => import('../components/FleetMap.jsx').then((m) => ({ default: m.FleetMap })));
@@ -36,18 +34,16 @@ const FleetMap = lazy(() => import('../components/FleetMap.jsx').then((m) => ({ 
 const boardingLabels = {
   pending: 'Waiting',
   checked_in: 'At pickup',
-  picked_up: 'On bus',
-  dropped_off: 'Got off',
+  picked_up: 'Came',
+  dropped_off: 'Dropped off',
   absent: 'Absent'
 };
-const nextStatus = { pending: 'checked_in', checked_in: 'picked_up', picked_up: 'dropped_off' };
 const MANIFEST_FILTERS = [
   ['all', 'All'],
   ['pending', 'Waiting'],
-  ['checked_in', 'At pickup'],
-  ['picked_up', 'On bus'],
-  ['dropped_off', 'Got off'],
-  ['absent', 'Absent']
+  ['picked_up', 'Came'],
+  ['absent', 'Absent'],
+  ['dropped_off', 'Dropped off']
 ];
 
 function driverAssignment(data) {
@@ -76,7 +72,6 @@ export function DriverNavigationScreen() {
   const [delayReason, setDelayReason] = useState('');
   const [delayErrors, setDelayErrors] = useState({});
   const [busScanOpen, setBusScanOpen] = useState(false);
-  const [studentScanOpen, setStudentScanOpen] = useState(false);
   const [checkedBus, setCheckedBus] = useState(null);
   const [gpsRetryTick, setGpsRetryTick] = useState(0);
 
@@ -348,7 +343,12 @@ export function DriverNavigationScreen() {
   const hasPasskey = Boolean(devices.data?.length);
   const needsSetup = scheduled && devices.isSuccess && !hasPasskey;
   const filtered = studentCheckins.filter(({ studentId, status }) => {
-    const matchesStatus = statusFilter === 'all' || (status || 'pending') === statusFilter;
+    const currentStatus = status || 'pending';
+    const matchesStatus =
+      statusFilter === 'all' ||
+      (statusFilter === 'picked_up'
+        ? currentStatus === 'picked_up' || currentStatus === 'checked_in'
+        : currentStatus === statusFilter);
     const needle = search.trim().toLowerCase();
     const matchesSearch =
       !needle ||
@@ -444,17 +444,6 @@ export function DriverNavigationScreen() {
               {busScanConfirmed ? 'Bus verified · Re-scan' : 'Scan bus QR'}
             </Button>
 
-            {activeTrip ? (
-              <Button
-                size="md"
-                variant={canUpdateBoarding ? 'primary' : 'secondary'}
-                onClick={() => setStudentScanOpen(true)}
-              >
-                <ScanLine size={19} aria-hidden="true" />
-                Scan student QR
-              </Button>
-            ) : null}
-
             {canUpdateBoarding ? (
               <Button variant="secondary" onClick={() => setDelayModalOpen(true)}>
                 <Clock size={18} aria-hidden="true" /> Bus is late
@@ -510,12 +499,6 @@ export function DriverNavigationScreen() {
           <QrCode size={18} aria-hidden="true" />
           <span>Bus QR Scanner</span>
         </button>
-        {activeTrip ? (
-          <button type="button" className="school-panel driver-quick-btn" onClick={() => setStudentScanOpen(true)}>
-            <ScanLine size={18} aria-hidden="true" />
-            <span>Student Scanner</span>
-          </button>
-        ) : null}
         <Link to="/trips" className="school-panel driver-quick-btn">
           <ClipboardList size={18} aria-hidden="true" />
           <span>Trip History</span>
@@ -680,23 +663,19 @@ export function DriverNavigationScreen() {
               <h2>Students ({totalStudents})</h2>
               {canUpdateBoarding ? (
                 <small aria-live="polite">
-                  {onBusCount} on bus · {checkedInCount} at pickup · {remainingCount} waiting · {absentCount} absent ·{' '}
-                  {droppedOffCount} got off
+                  {onBusCount + checkedInCount} came · {absentCount} absent · {remainingCount} waiting · {droppedOffCount} dropped off
                 </small>
               ) : (
-                <small>You can scan students to verify them, or adjust the list before starting.</small>
+                <small>Tap Came or Absent once the trip starts. You can adjust the list before starting.</small>
               )}
             </div>
-            <div className="school-buttons">
-              <Button variant="secondary" onClick={() => setStudentScanOpen(true)}>
-                <ScanLine size={18} aria-hidden="true" /> Scan QR
-              </Button>
-              {scheduled ? (
+            {scheduled ? (
+              <div className="school-buttons">
                 <Button variant="secondary" onClick={() => setAddStudentsOpen(true)}>
                   <Plus size={18} aria-hidden="true" /> Add student
                 </Button>
-              ) : null}
-            </div>
+              </div>
+            ) : null}
           </div>
 
           {totalStudents > 0 ? (
@@ -741,7 +720,9 @@ export function DriverNavigationScreen() {
               entry.stopId ||
               (drop ? st?.dropoffStopId || st?.pickupStopId : st?.pickupStopId || st?.dropoffStopId);
             const stop = route?.stops?.find((item) => String(item._id) === String(stopId));
-            const next = nextStatus[entry.status];
+            const came = entry.status === 'picked_up' || entry.status === 'checked_in';
+            const absent = entry.status === 'absent';
+            const dropped = entry.status === 'dropped_off';
             return (
               <div className="school-line ride-student" key={id || index}>
                 <div>
@@ -753,35 +734,64 @@ export function DriverNavigationScreen() {
                     {st?.studentCode ? `${st.studentCode} · ` : ''}
                     {point?.address || stop?.name || stop?.address || 'Stop not set'}
                   </small>
-                  {canUpdateBoarding ? <b>{boardingLabels[entry.status]}</b> : null}
+                  {canUpdateBoarding ? <b>{boardingLabels[entry.status] || 'Waiting'}</b> : null}
                 </div>
                 {id ? (
-                  <div className="school-buttons" role="group" aria-label={`Update ${st?.fullName || 'student'}`}>
-                    {canUpdateBoarding && next ? (
+                  <div className="school-buttons" role="group" aria-label={`Attendance for ${st?.fullName || 'student'}`}>
+                    {canUpdateBoarding ? (
+                      <>
+                        <Button
+                          variant={came ? 'primary' : 'secondary'}
+                          disabled={checkinMutation.isPending || came}
+                          aria-pressed={came}
+                          aria-label={`Mark ${st?.fullName || 'student'} came`}
+                          onClick={() => mark(id, 'picked_up')}
+                        >
+                          Came
+                        </Button>
+                        <Button
+                          variant={absent ? 'danger' : 'secondary'}
+                          disabled={checkinMutation.isPending || absent}
+                          aria-pressed={absent}
+                          aria-label={`Mark ${st?.fullName || 'student'} absent`}
+                          onClick={() => mark(id, 'absent')}
+                        >
+                          Absent
+                        </Button>
+                        {came ? (
+                          <Button
+                            variant="secondary"
+                            disabled={checkinMutation.isPending}
+                            aria-label={`Mark ${st?.fullName || 'student'} dropped off`}
+                            onClick={() => mark(id, 'dropped_off')}
+                          >
+                            Dropped off
+                          </Button>
+                        ) : dropped ? (
+                          <Button
+                            variant="ghost"
+                            disabled={checkinMutation.isPending}
+                            onClick={() => {
+                              setActionError('');
+                              setChange({ id, name: st?.fullName, status: entry.status });
+                            }}
+                          >
+                            Change
+                          </Button>
+                        ) : null}
+                      </>
+                    ) : (
                       <Button
-                        disabled={checkinMutation.isPending}
-                        aria-label={`${boardingLabels[next]} for ${st?.fullName}`}
-                        onClick={() => mark(id, next)}
+                        variant="secondary"
+                        disabled={checkinMutation.isPending || rosterMutation.isPending}
+                        onClick={() => {
+                          setActionError('');
+                          setChange({ id, name: st?.fullName, status: entry.status });
+                        }}
                       >
-                        {boardingLabels[next]}
+                        <Trash2 size={16} aria-hidden="true" /> Remove
                       </Button>
-                    ) : null}
-                    <Button
-                      variant="secondary"
-                      disabled={checkinMutation.isPending || rosterMutation.isPending}
-                      onClick={() => {
-                        setActionError('');
-                        setChange({ id, name: st?.fullName, status: entry.status });
-                      }}
-                    >
-                      {scheduled ? (
-                        <>
-                          <Trash2 size={16} aria-hidden="true" /> Remove
-                        </>
-                      ) : (
-                        'Change'
-                      )}
-                    </Button>
+                    )}
                   </div>
                 ) : null}
               </div>
@@ -910,15 +920,6 @@ export function DriverNavigationScreen() {
         busNumber={bus?.busNumber}
         onClose={() => setBusScanOpen(false)}
         onConfirm={confirmAssignedBus}
-      />
-
-      <StudentScanModal
-        isOpen={studentScanOpen}
-        studentCheckins={studentCheckins}
-        canUpdateBoarding={canUpdateBoarding}
-        isUpdating={checkinMutation.isPending}
-        onMarkStatus={mark}
-        onClose={() => setStudentScanOpen(false)}
       />
 
       <Modal

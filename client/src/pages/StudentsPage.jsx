@@ -1,9 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Plus, QrCode, Search, Trash2 } from 'lucide-react';
+import { Check, Plus, Search, Trash2 } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { schoolOptions } from '../api/schoolOptions.js';
 import { getInitials } from '../components/ProfileAvatar.jsx';
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useRef, useState } from 'react';
 import { api, extractApiFieldErrors, getApiErrorMessage } from '../api/client.js';
 import { Badge } from '../components/Badge.jsx';
 import { Button } from '../components/Button.jsx';
@@ -56,44 +56,7 @@ export function StudentsPage() {
   const [parentLinkOpen, setParentLinkOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
-  const [qrStudent, setQrStudent] = useState(null);
-  const [qrDataUrl, setQrDataUrl] = useState('');
   const [form, setForm] = useState(EMPTY_FORM);
-
-  useEffect(() => {
-    let active = true;
-    setQrDataUrl('');
-    if (qrStudent?.studentCode) {
-      import('qrcode')
-        .then(({ default: QRCode }) =>
-          QRCode.toDataURL(`SAFEROAD:STUDENT:${qrStudent.studentCode}`, {
-            width: 320,
-            margin: 2,
-            errorCorrectionLevel: 'M'
-          })
-        )
-        .then((value) => { if (active) setQrDataUrl(value); })
-        .catch(() => { if (active) setQrDataUrl(null); });
-    }
-    return () => { active = false; };
-  }, [qrStudent]);
-
-  function printStudentQr() {
-    if (!qrDataUrl || !qrStudent) return;
-    let frame = document.getElementById('saferoad-student-qr-print');
-    if (!frame) {
-      frame = document.createElement('iframe');
-      frame.id = 'saferoad-student-qr-print';
-      Object.assign(frame.style, { position: 'fixed', width: '0', height: '0', border: '0', visibility: 'hidden' });
-      document.body.appendChild(frame);
-    }
-    const esc = (v) => String(v || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-    const doc = frame.contentWindow.document;
-    doc.open();
-    doc.write(`<!doctype html><html><head><title>SafeRoad pass ${esc(qrStudent.studentCode)}</title><style>body{font:16px Arial,sans-serif;text-align:center;padding:24px;color:#10222c}img{width:300px;height:300px;image-rendering:pixelated}h1{font-size:26px;margin-bottom:4px}p{color:#465963;margin:4px 0}</style></head><body><h1>${esc(qrStudent.fullName)}</h1><p>${qrStudent.grade ? 'Class ' + esc(qrStudent.grade) + ' · ' : ''}ID ${esc(qrStudent.studentCode)}</p><img src="${qrDataUrl}" alt="Student QR pass"><p>Show this code to your school bus driver.</p></body></html>`);
-    doc.close();
-    window.setTimeout(() => { frame.contentWindow.focus(); frame.contentWindow.print(); }, 200);
-  }
   const [formError, setFormError] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
   const errorSummaryRef = useRef(null);
@@ -512,7 +475,6 @@ export function StudentsPage() {
             </div>
             <div>{st.parentId?.name || 'Parent'}<small>{st.guardianMobile || st.parentId?.phone || 'No mobile saved'}</small></div>
             <div className="school-buttons">
-              <Button variant="secondary" onClick={() => setQrStudent(st)} aria-label={'Show QR pass for ' + st.fullName}><QrCode size={18} /> QR</Button>
               <Button variant="secondary" onClick={() => openEdit(st, true)}>{st.routeId?.name || 'Assign a bus'}</Button>
               <Button onClick={() => openEdit(st)}>Edit</Button>
               {user.role === 'admin' && <Button variant="ghost" aria-label={'Remove ' + st.fullName} onClick={() => setDeleteTarget(st)}><Trash2 size={17} /></Button>}
@@ -520,41 +482,6 @@ export function StudentsPage() {
           </div>)}
           <Pagination meta={studentsQuery.data.meta} onPageChange={setPage} />
         </>}
-      <Modal
-        isOpen={Boolean(qrStudent)}
-        title={`QR pass for ${qrStudent?.fullName || 'student'}`}
-        subtitle="Drivers can scan this code to mark boarding and drop-off."
-        onClose={() => setQrStudent(null)}
-      >
-        {qrDataUrl === null ? (
-          <ErrorState message="Could not create the QR pass. Close and reopen it to try again." />
-        ) : qrDataUrl ? (
-          <img
-            src={qrDataUrl}
-            alt={`Student QR pass for ${qrStudent?.fullName}`}
-            style={{ display: 'block', width: 240, height: 240, margin: '8px auto', imageRendering: 'pixelated' }}
-          />
-        ) : (
-          <LoadingState rows={1} label="Creating student QR pass" />
-        )}
-        <p style={{ textAlign: 'center', color: 'var(--text-secondary)', margin: '0 0 12px' }}>
-          Student ID: <strong>{qrStudent?.studentCode}</strong>
-        </p>
-        <div className="school-buttons" style={{ justifyContent: 'center' }}>
-          {qrDataUrl ? (
-            <a
-              href={qrDataUrl}
-              download={`saferoad-student-${qrStudent?.studentCode || 'pass'}.png`}
-              className="btn btn-secondary"
-            >
-              Download PNG
-            </a>
-          ) : null}
-          <Button type="button" variant="primary" disabled={!qrDataUrl} onClick={printStudentQr}>
-            Print QR pass
-          </Button>
-        </div>
-      </Modal>
       <Modal
         isOpen={Boolean(deleteTarget)}
         title={`Remove ${deleteTarget?.fullName || 'student'}?`}
