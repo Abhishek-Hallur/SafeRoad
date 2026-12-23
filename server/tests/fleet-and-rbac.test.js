@@ -20,6 +20,7 @@ import { runSeed } from '../src/scripts/seed.js';
 import { Bus } from '../src/models/Bus.js';
 import { Student } from '../src/models/Student.js';
 import { Trip } from '../src/models/Trip.js';
+import { updateStudentSchema } from '../src/validators/student.validator.js';
 
 async function loginAs(email) {
   const res = await loginWithFirebase(request, app, email);
@@ -287,6 +288,44 @@ describe('Fleet, Trips, Parent Scoping, and RBAC', () => {
         role: 'driver'
       });
     expect(adminCreateUser.status).toBe(201);
+  });
+
+  it('keeps the route, stops and inactive status after separate edits and a fresh list request', async () => {
+    await runSeed({ silent: true });
+    const manager = await loginAs('manager@saferoad.edu');
+    const auth = { Authorization: `Bearer ${manager.token}` };
+    const routes = '/api/v1/routes';
+    const buses = '/api/v1/buses';
+    const { body: { data: route } } = await request(app).post(routes).set(auth).send({
+      name: 'Station Road', code: 'RT-TEST-21', direction: 'morning_pickup',
+      description: 'Use the east gate', estimatedDurationMinutes: 20, isActive: false,
+      stops: [
+        { name: 'Station', lat: 18.52, lng: 73.85, order: 1, scheduledOffsetMinutes: 0 },
+        { name: 'School', lat: 18.53, lng: 73.86, order: 2, scheduledOffsetMinutes: 20 }
+      ]
+    }).expect(201);
+    await request(app).patch(`${routes}/${route._id}`).set(auth).send({
+      stops: [route.stops[0], { ...route.stops[1], _id: undefined, name: 'East gate' }]
+    }).expect(200);
+    const refreshed = await request(app).get(routes).set(auth)
+      .query({ direction: 'morning_pickup', search: route.code }).expect(200);
+    expect(refreshed.body.data).toMatchObject([{
+      _id: route._id, description: 'Use the east gate', isActive: false,
+      stops: [{ _id: route.stops[0]._id }, { _id: expect.any(String), name: 'East gate' }]
+    }]);
+    const { body: { data: bus } } = await request(app).post(buses).set(auth)
+      .send({ busNumber: 'SR-TEST-21', plateNumber: 'KA01AA2222', capacity: 40, status: 'inactive' }).expect(201);
+    await request(app).patch(`${buses}/${bus._id}`).set(auth).field('assignedRouteId', route._id).expect(200);
+    await request(app).patch(`${buses}/${bus._id}`).set(auth).field('capacity', '41').expect(200);
+    const result = await request(app).get(buses).set(auth)
+      .query({ status: 'inactive', search: bus.busNumber }).expect(200);
+    expect(result.body.data).toMatchObject([{
+      _id: bus._id, capacity: 41, status: 'inactive', assignedRouteId: { _id: route._id }
+    }]);
+  });
+
+  it('does not clear the student email or reactivate the student when changing routes', () => {
+    expect(updateStudentSchema.parse({ routeId: null })).toEqual({ routeId: null });
   });
 
   it('lets an assigned driver safely adjust a scheduled trip manifest only', async () => {
